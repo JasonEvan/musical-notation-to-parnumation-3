@@ -1,0 +1,49 @@
+# Parnumation 3 — acuan untuk slide 48 pt
+
+Gunakan Parnumation 3 versi 3.00 untuk not dan Arial reguler untuk lirik. [Notebook 8A](notebooks/08a_parnumation_analysis.ipynb) mengukur file lokal, bukan hasil PowerPoint. Lihat [metode dan batas pengujian](FLOW.md#step-8a--analisis-font-48-pt).
+
+## Karakter
+
+Baca setiap kode secara literal, tanpa mengubah kapitalisasi, merapikan spasi atau mengganti tanda baca otomatis. Prefiks tanpa advance menggambar tinta di posisi kursor **sebelum** karakter berikutnya. Beberapa prefiks dapat menempati posisi yang sama.
+
+| Simbol | Kode | Catatan |
+|---|---|---|
+| Angka dan istirahat | `1234567`, `0` | Satu slot per karakter |
+| Perpanjangan durasi | `.` | Satu slot, dapat diberi beam seperti `j5.` atau `j.6` |
+| Oktaf atas | `!@#$%^&` | Urut 1–7; alternatif prefiks `a`, misalnya `a5` |
+| Oktaf bawah | `qwertyu` | Urut 1–7; alternatif `s`, misalnya `s5` |
+| Dua oktaf atas / bawah | `95`, `85` | `9` dan `8` prefiks, bukan nilai digit |
+| Kres / mol | `/2`, `\2` | Belum dideteksi dari gambar |
+| Birama tunggal, ganda, akhir | `\|`, `_`, `+` | Yang pertama satu karakter U+007C |
+| Ulang awal / akhir | `[`, `]` | Bukan tanda kurung pembungkus kode |
+| Lengkung bawah | `f`, `g`, `h`, `i` | Rentang makin panjang; `i` berada **di bawah** pada file ini |
+| Lengkung atas | `F`, `G`, `H`, `I` | Bukan pengganti bebas untuk huruf kecil |
+| Lengkung bawah dinamis | `z`, `x`, `c` | Awal, tengah, akhir. Bandingkan `f56` dengan `z5c6`, serta `g5 6` dengan `z5x c6` |
+| Triol | `Â` (U+00C2) | Angka penanda saja; jangan menganggapnya seluruh pengapit. Lihat percobaan `vj5Âj6m7` di `character_map.png` |
+
+Pemetaan visual tidak memutuskan apakah suatu lengkung adalah slur atau tie. Gunakan keputusan Step 7C. Alternatif yang bermakna sama belum tentu identik per piksel. Gabungan simbol kompleks, oktaf dan beam bertingkat perlu diperiksa untuk benturan sebelum dijadikan aturan encoder.
+
+## Beam dan spasi di dalam satu ketukan
+
+`j`, `k`, `l` menggambar satu, dua, tiga garis. `J`, `K`, `L` juga diuji untuk jumlah dan sambungan garis, bukan kesamaan kontur. Gunakan huruf kecil sebagai bentuk utama. Untuk dua digit dengan `n` spasi, pola uji adalah `p + digit1 + (p + spasi) × n + digit2`, dengan `p` prefiks beam. Jangan menambah ketukan karena jarak bertambah.
+
+| Spasi | Satu garis | Dua garis | Tiga garis | Advance desain (pt) |
+|---:|---|---|---|---:|
+| 0 | `j56` | `k56` | `l56` | 57,61 |
+| 1 | `j5j 6` | `k5k 6` | `l5l 6` | 86,41 |
+| 2 | `j5j j 6` | `k5k k 6` | `l5l l 6` | 115,22 |
+| 3 | `j5j j j 6` | `k5k k k 6` | `l5l l l 6` | 144,02 |
+
+Dua contoh acuan pengguna adalah `j56` dan `j5j 6`. Pada kontrol `j5 6`, spasi menggeser `6` tanpa memperpanjang garis. `j5k67` adalah eksperimen pergantian tingkat, bukan bukti semua pola campuran benar.
+
+## Implikasi untuk PPTX
+
+Pada 48 pt, langkah digit dan spasi Parnumation adalah 1229 × 48 / 2048 = 28,8046875 pt. Lebar tinta `j` sendiri sekitar 46,57 pt tetapi langkahnya nol. Di Arial, spasi 13,34 pt, `i` 10,66 pt dan `m` 39,98 pt. Jadi jangan menyalin jumlah spasi not ke lirik. Gunakan pusat slot untuk not, lalu ukur lebar segmen lirik sebelum memosisikannya. Sisakan ruang di atas dan bawah baseline untuk tinta yang melampaui metrik baris, terutama triol dan lengkungan.
+
+`fsType` Parnumation bernilai 4 (Preview & Print), bukan izin embedding untuk penyuntingan. Arial yang diukur bernilai 8 (Editable). Untuk PPTX yang bisa diedit, rencanakan instalasi font pada perangkat tujuan dan periksa lisensi sebelum mendistribusikan font. Notebook tidak menyematkan atau menyalin Arial.
+
+## Referensi
+
+- [Panduan Parnumation 3.0 oleh Rikardo Ladesman Lumban Tobing, hlm. 6–9](https://id.scribd.com/document/322419246/Parnumation-3-0-User-Guide-pdf)
+- [Tabel pengetikan Reza Ginandha Sakti](https://rezasakti.blogspot.com/2016/07/cara-menulis-notasi-dengan-parnumation.html)
+- [Ramadhani dan Raharjo, tabel 1–8](https://jurnal.uns.ac.id/icalc/article/download/16060/12904)

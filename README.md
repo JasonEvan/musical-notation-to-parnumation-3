@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 7C, penyelarasan lirik dengan bukti lengkungan dan integrasi triplet. Encoder Parnumation dan ekspor tampilan belum diimplementasikan.
+**Status:** tahap 8A, analisis Parnumation 3 dan Arial pada 48 pt. Target akhir adalah slide PowerPoint dengan not dan lirik yang dapat diedit. Encoder dan ekspor PPTX belum diimplementasikan.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -96,6 +96,14 @@ Setelah tahap 6, 7A dan 7B, buka [07c_alignment_refinement.ipynb](notebooks/07c_
 - Bandingkan `data/debug/alignment/<sampel>/overlay.png` dengan `data/debug/interpretation/refinement/<sampel>/overlay.png`. Warna pasangan mengikuti tahap 6. Kurva biru kehijauan menandakan bukti yang tidak tertunda, jingga perlu review, merah berkonflik dengan lirik. Kotak biru menunjukkan pengapit triplet diterima.
 - `data/debug/interpretation/evaluation/refinement_metrics.json` membandingkan kedua hasil dengan anotasi `alignment.json` yang sama. Periksa `margin_changes`, relasi hilang atau berlebih, serta jumlah konflik. Pengali triplet disimpan per anggota, belum diterapkan pada durasi absolut.
 
+## Menjalankan tahap 8A — analisis font 48 pt
+
+Buka [08a_parnumation_analysis.ipynb](notebooks/08a_parnumation_analysis.ipynb) dengan kernel `.venv` dan pilih **Run All**. Tahap ini mandiri, tanpa OCR atau `notation.json`. Jika dependensi belum tersedia, jalankan `.venv/bin/python -m pip install fonttools Pillow numpy`.
+
+- Not memakai `assets/fonts/Parnumation3.0.ttf`. Lirik memakai Arial reguler dari `/System/Library/Fonts/Supplemental/Arial.ttf`. Untuk lokasi lain, jalankan `export ARIAL_TTF="/lokasi/Arial.ttf"` sebelum memulai Jupyter. Tidak ada substitusi font.
+- Di `data/debug/parnumation/`, lihat `character_map.png`, `octave_experiments.png`, `beam_experiments.png` dan `legato_experiments.png`. Titik tengah pada **label** menandai spasi. Panel hanyalah simulasi 144 dpi.
+- `font_metrics.json` memuat metrik kedua font dan pengukuran eksperimen. Baca [aturan karakter dan spasi](PARNUMATION.md) sebelum memakai hasilnya untuk layout.
+
 ## Keputusan utama
 
 - Gunakan OpenCV untuk bentuk dan tata letak, PaddleOCR untuk membaca angka dan lirik, lalu analisis hubungan antarelemen berdasarkan koordinat. Pengenalan simbol musik (OMR) membutuhkan konteks yang tidak diberikan OCR teks saja.
@@ -183,8 +191,12 @@ flowchart TD
     G --> R[7C. Penyempurnaan alignment]
     H --> R
     T --> R
-    R -.-> I[8. Encoder Parnumation]
-    I -.-> J[9. Pratinjau dan ekspor]
+    Fonts[Parnumation 3 dan Arial] --> A8[8A. Analisis font 48 pt]
+    A8 -.-> I[8B. Encoder Parnumation]
+    R -.-> I
+    I -.-> L8[8C. Tata letak dan spasi]
+    L8 -.-> V8[8D. Validasi render]
+    V8 -.-> J[9. Ekspor dan validasi PPTX]
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -237,7 +249,7 @@ Simpan ID unik, jenis, nilai bila ada, posisi dan skor keyakinan bila tersedia. 
 
 Tahap 6 memakai **Monotonic Alignment dengan Dynamic Programming**. Setiap bait diproses dari kiri ke kanan. Satu segmen boleh berhubungan dengan beberapa not berturutan. Angka `0` memutus kelompok, sedangkan titik durasi dan garis birama tidak menerima lirik. Garis penghubung pada overlay memperlihatkan posisi yang terbaca dari gambar; `target_x` menyimpan saran posisi untuk render nanti.
 
-Tahap 7C menambahkan bukti slur dan kendala tie terkonfirmasi. Triplet tidak menentukan jumlah suku kata. Pengukuran lebar karakter dengan font tujuan dan pemeriksaan benturan teks belum dilakukan.
+Tahap 7C menambahkan bukti slur dan kendala tie terkonfirmasi. Triplet tidak menentukan jumlah suku kata. Tahap 8A mengukur lebar karakter; benturan teks pada slide belum diperiksa.
 
 ### 5. Encoder dan keluaran (rencana)
 
@@ -246,6 +258,7 @@ Buat encoder berbasis aturan setelah struktur musik terbentuk. Kumpulkan contoh 
 | Format | Fungsi |
 | --- | --- |
 | JSON | Sumber data untuk deteksi, koordinat, hubungan simbol, dan koreksi. |
+| PPTX | Target utama: teks not Parnumation 3 dan lirik Arial, keduanya 48 pt dan dapat diedit. |
 | TXT | Kode Parnumation dan lirik untuk disalin. Spasi tidak menjamin kesejajaran jika lebar font berbeda. |
 | HTML | Preview dengan CSS absolute positioning atau SVG. Gunakan font Parnumation untuk not dan font teks biasa untuk lirik. |
 | DOCX | Dokumen yang dapat disunting; gunakan tab stop atau tabel tanpa border berdasarkan ukuran font. |
@@ -300,5 +313,5 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 5. **OCR angka dan lirik.** Tandai kesalahan pengenalan dan kesalahan segmentasi secara terpisah. Cek khusus digit rapat dan tanda hubung.
 6. **Analisis spasial dan penyelarasan.** Gambar garis penghubung not–suku kata pada overlay. Periksa urutan dan hubungan banyak not ke satu suku kata.
 7. **Simbol kompleks.** Periksa lengkungan lintas birama pada sampel 4, 6, 8 dan celah samar sampel 6 (7A), lalu triplet pada sampel 5 (7B). Bandingkan penyelarasan sebelum dan sesudah informasi simbol ditambahkan (7C).
-8. **Encoder Parnumation.** Bandingkan kode dan tampilan dengan contoh acuan yang telah diverifikasi.
-9. **Ekspor dan integrasi web.** Prioritaskan JSON, TXT, dan preview HTML. Tambahkan DOCX/PDF serta antarmuka koreksi sesuai kebutuhan.
+8. **Parnumation.** Ukur kedua font (8A), susun kode (8B), tata letak (8C), lalu bandingkan dengan gambar sumber (8D).
+9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).

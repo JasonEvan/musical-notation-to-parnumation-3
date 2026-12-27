@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–7C sudah tersedia di notebook.** Hasil tahap 6 tetap menjadi baseline. Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Tahap 8–9 masih berupa rencana.
+**Tahap 1–8A sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Analisis font 8A berjalan mandiri dengan `.venv`. Tahap 8B–9 masih berupa rencana.
 
 Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, **Python (notation OCR)** untuk 7B, lalu `.venv` untuk 7C. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -29,8 +29,12 @@ flowchart TD
     G --> R[7C. Penyempurnaan alignment]
     H --> R
     T --> R
-    R -.-> I[8. Encoder Parnumation]
-    I -.-> J[9. Pratinjau dan ekspor]
+    Fonts[Parnumation 3 dan Arial] --> A8[8A. Analisis font 48 pt]
+    A8 -.-> I[8B. Encoder Parnumation]
+    R -.-> I
+    I -.-> L8[8C. Tata letak dan spasi]
+    L8 -.-> V8[8D. Validasi render]
+    V8 -.-> J[9. Ekspor dan validasi PPTX]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -51,6 +55,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 7A | Analisis kontur, fragment linking, regresi kuadratik dan asosiasi ujung | Adakah bukti kurva, dan digit mana yang dihubungkan? |
 | 7B | Komponen zona atas, pengelompokan geometris, OCR penanda dan asosiasi triplet | Apakah angka yang diapit benar-benar `3` dan menaungi tiga anggota beam yang sama? |
 | 7C | Constrained Dynamic Programming dan perbandingan berpasangan | Apakah simbol mendukung hubungan lirik tanpa mengubah pasangan yang benar? |
+| 8A | Metrik TrueType, rasterisasi FreeType dan profil proyeksi | Apakah spasi menggeser not tanpa memutus beam? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -731,12 +736,46 @@ Tidak ada digit yang berpindah ke segmen lain. Pada sampel 7 dan 8, bukti slur m
 
 Dari 11 kurva, tujuh slur tanpa peringatan memengaruhi biaya. Satu lengkungan terputus dan tiga kandidat tie tetap perlu pemeriksaan simbol. Tiga triplet memberi pengali 2/3 pada sembilan digit tanpa memaksa pasangan lirik yang sama.
 
+## Step 8A — Analisis font 48 pt
+
+[Notebook](notebooks/08a_parnumation_analysis.ipynb) · [Tabel karakter, contoh, dan batas embedding](PARNUMATION.md)
+
+Masukan: `assets/fonts/Parnumation3.0.ttf` dan Arial reguler sistem (`ARIAL_TTF` bila perlu). Analisis ini tidak bergantung pada gambar, anotasi, atau keluaran 7C. Ulangi bila file font berubah.
+
+```mermaid
+flowchart TD
+    A[Dua file TrueType] --> B[Periksa nama dan cmap]
+    B --> C[Ukur advance, bearing dan batas glyph]
+    C --> D[Render contoh pada baseline yang sama]
+    D --> E[Empat panel PNG]
+    D --> F[Proyeksi zona beam untuk pasangan 5 dan 6]
+    F --> G[Uji jumlah pita, jangkauan dan jarak slot]
+    G --> H[font_metrics.json]
+    C --> H
+```
+
+| Metode | Implementasi | Tujuan dan alasan |
+|---|---|---|
+| Unicode cmap lookup dan metrik horizontal TrueType | `inspect_font`, fontTools `TTFont` | Periksa nama lengkap, baca `getBestCmap`, `head`, `hhea`, `hmtx`, `glyf` dan `OS/2`. Advance nol tidak berarti tanpa tinta. |
+| Rasterisasi FreeType dan bounding box mask | `render`, Pillow `Layout.BASIC` | Ukur string aktual dari baseline kiri, termasuk tinta di luar advance. Hindari perkiraan berdasarkan panjang string. |
+| Perbandingan visual pada baseline bersama | `panel`, `notes` | Pisahkan bentuk glyph, langkah kursor dan posisi vertikal. Tampilkan kode literal dengan spasi ditandai pada label saja. |
+| Profil proyeksi biner horizontal dan vertikal | `beam_probe`, NumPy | Hitung tingkat garis tanpa menghitung piksel digit. Periksa jangkauan masing-masing garis pada contoh positif dan negatif. |
+
+**Satuan.** `advance_pt = advance_units × 48 / units_per_em`. Jumlah advance adalah ukuran desain tanpa kerning. Simulasi memakai `48 × 144 / 72 = 96` piksel per em. Langkah raster bisa dibulatkan; jangan mengakumulasikan pembulatan itu untuk posisi slide. Jarak pusat slot yang diukur dari kursor raster dibandingkan dengan `(n + 1) × langkah digit` dengan toleransi satu piksel per langkah untuk `n` spasi.
+
+**Zona uji.** Ambil piksel di atas batas atas `56` polos dengan intensitas mask ≥ 128 dari 255. Deretan baris bertinta yang berurutan membentuk satu pita. Dalam tiap pita, setiap kolom dari pusat slot pertama hingga pusat slot terakhir harus berisi tinta. Ini uji cakupan horizontal, bukan pembuktian konektivitas diagonal atau pemeriksaan semua kemungkinan tabrakan.
+
+**Keluaran** di `data/debug/parnumation/`:
+
+- `font_metrics.json`: `size_pt`, `dpi`, `fonts.notation` dan `fonts.lyrics` memuat nama, versi, satuan em, ascent/descent, `fs_type` dan `glyphs` berdasarkan karakter. `bbox_units` berupa `[xMin,yMin,xMax,yMax]` relatif ke baseline, Y ke atas, `null` untuk spasi tanpa tinta. `lsb_units` adalah jarak sisi kiri.
+- `experiments` berisi `character_map`, `octave`, `legato`, `beam` dan `mixed`. Tiap rekaman menyimpan `role`, `text`, `advance_pt`, `raster_advance_pt` dan `ink_bbox_pt` `[kiri,atas,kanan,bawah]` relatif ke baseline, Y ke bawah. `beam` menambahkan `spaces`, `repeated`, `center_distance_pt` dan `bands` (cakupan per pita dari atas).
+- `character_map.png` menampilkan contoh simbol, triol dan lebar Arial; `octave_experiments.png` membandingkan oktaf; `legato_experiments.png` membandingkan kurva tetap dan dinamis; `beam_experiments.png` menampilkan variasi spasi, kontrol negatif, titik dan tingkat campuran. Panel adalah pilihan contoh, bukan seluruh cmap.
+
+**Hasil lokal.** Parnumation 3: 151 entri Unicode, Arial: 2792. Keduanya 2048 unit/em. Satu slot Parnumation 28,8046875 pt, berbeda dari spasi Arial 13,3359375 pt. Untuk `jklJKL` dengan 0–3 spasi yang didahului prefiks, 24/24 pola memiliki jumlah pita dan jangkauan yang sesuai. Tiga kontrol tanpa pengulangan prefiks gagal menjangkau digit kedua sebagaimana diharapkan. Hasil ini khusus pasangan digit biasa dan renderer lokal, bukan validasi PowerPoint atau seluruh kombinasi simbol.
+
 ## Rencana berikutnya — belum diimplementasikan
 
-### Step 8 — Encoder Parnumation
-
-Terjemahkan struktur musik menjadi kode font setelah aturan diverifikasi dengan contoh gambar dan teks acuan. Contoh `j5j 5` saja belum cukup untuk menentukan seluruh aturan oktaf, durasi, garis bertingkat, dan triplet.
-
-### Step 9 — Pratinjau dan ekspor
-
-Prioritaskan JSON untuk struktur, TXT untuk kode yang dapat disalin, serta HTML untuk posisi not dan lirik yang presisi. Spasi TXT tidak menjamin kesejajaran ketika lebar font berbeda. Evaluasi DOCX, PDF, dan antarmuka koreksi setelah hasil pengenalan stabil.
+- **8B:** gabungkan struktur 7C dengan aturan karakter 8A; pisahkan kode simbol dari keputusan jarak.
+- **8C:** tata kelompok not dan lirik Arial berdasarkan jangkar, lebar teks dan ruang slide. Pertahankan 48 pt; pecah baris atau slide bila perlu.
+- **8D:** bandingkan hasil render dengan gambar sumber, termasuk benturan dan garis yang terpotong.
+- **9A–9B:** buat PPTX dengan teks yang dapat diedit lalu validasi posisi, font dan pemenggalan di PowerPoint.
