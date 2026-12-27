@@ -1,0 +1,36 @@
+{
+  "sampel1/notation_01": [],
+  "sampel1/notation_02": [],
+  "sampel2/notation_01": [],
+  "sampel3/notation_01": [],
+  "sampel3/notation_02": [],
+  "sampel3/notation_03": [],
+  "sampel4/notation_01": [
+    {"bbox_original": [409, 88, 38, 10], "digits": [7, 8], "cross_barline": false, "fragmented": false},
+    {"bbox_original": [704, 89, 39, 10], "digits": [13, 14], "cross_barline": false, "fragmented": false},
+    {"bbox_original": [851, 88, 113, 12], "digits": [16, 17], "cross_barline": true, "fragmented": false}
+  ],
+  "sampel5/notation_01": [],
+  "sampel5/notation_02": [],
+  "sampel6/notation_01": [
+    {"bbox_original": [65, 42, 40, 5], "digits": [2, 3], "cross_barline": false, "fragmented": true}
+  ],
+  "sampel6/notation_02": [
+    {"bbox_original": [155, 132, 41, 6], "digits": [4, 5], "cross_barline": false, "fragmented": false},
+    {"bbox_original": [468, 134, 41, 6], "digits": [12, 13], "cross_barline": false, "fragmented": false},
+    {"bbox_original": [533, 135, 80, 6], "digits": [14, 15], "cross_barline": true, "fragmented": false}
+  ],
+  "sampel7/notation_01": [],
+  "sampel7/notation_02": [
+    {"bbox_original": [435, 161, 14, 4], "digits": [9, 10], "cross_barline": false, "fragmented": false}
+  ],
+  "sampel8/notation_01": [
+    {"bbox_original": [58, 56, 13, 6], "digits": [2, 3], "cross_barline": false, "fragmented": false},
+    {"bbox_original": [508, 54, 23, 6], "digits": [14, 15], "cross_barline": false, "fragmented": false}
+  ],
+  "sampel8/notation_02": [
+    {"bbox_original": [496, 159, 69, 7], "digits": [13, 14], "cross_barline": true, "fragmented": false}
+  ],
+  "sampel9/notation_01": [],
+  "sampel9/notation_02": []
+}

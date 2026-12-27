@@ -28,6 +28,7 @@ htmlcov/
 /data/detected/
 /data/recognized/
 /data/aligned/
+/data/interpreted/
 /.paddlex/
 /data/debug/
 /data/output/

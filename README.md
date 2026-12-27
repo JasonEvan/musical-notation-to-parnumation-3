@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 6, penyelarasan not dan lirik berdasarkan koordinat. Interpretasi slur dan triplet serta encoder Parnumation belum diimplementasikan.
+**Status:** tahap 7A, deteksi lengkungan di bawah not dan usulan slur/tie. Triplet, penyempurnaan alignment dan encoder Parnumation belum diimplementasikan.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -68,6 +68,15 @@ Setelah tahap 1–5B, buka [06_lyric_alignment.ipynb](notebooks/06_lyric_alignme
 - `data/debug/alignment/<sampel>/overlay.png`: hijau untuk pasangan tunggal, ungu untuk beberapa not, jingga untuk pemeriksaan, abu-abu untuk istirahat, merah untuk elemen tanpa pasangan. Periksa juga `ocr_review_reasons` per bait; peringatan OCR baris tidak otomatis berlaku pada semua pasangan.
 - `data/annotations/alignment.json`: `groups` mengikuti urutan segmen huruf tanpa tanda baca. Setiap daftar berisi nomor digit dari kiri mulai 1, termasuk istirahat dalam penomoran. `rests` berisi nomor digit istirahat. `compound` berisi nomor segmen dengan beberapa suku kata tanpa pemisah, mulai 1. Periksa kembali label bila segmentasi berubah.
 - `data/debug/alignment/evaluation/metrics.json`: presisi dan cakupan pasangan, kelompok yang tepat seluruhnya, pengecualian istirahat dan rincian kesalahan per baris. Akurasi melisma mengukur pasangan pada kelompok acuan, bukan pengenalan slur. Sampel tanpa anotasi tetap menghasilkan JSON dan overlay.
+
+## Menjalankan tahap 7A — lengkungan di bawah not
+
+Buka [07a_curve_detection.ipynb](notebooks/07a_curve_detection.ipynb) dengan kernel `.venv`, lalu **Run All**. Masukan berasal dari tahap 1–4 dan 5A. Notebook tidak menjalankan OCR ulang dan tidak mengubah hasil penyelarasan tahap 6.
+
+- `data/interpreted/<sampel>/curves.json` menyimpan `lines[].curves[]`, termasuk daftar kosong untuk baris tanpa lengkungan. Gunakan `line_id`, `start_digit_id`, `end_digit_id` dan `digit_ids` untuk menelusuri rentang not. `crossed_barline_ids` mencatat birama yang dilewati.
+- `data/debug/interpretation/curves/<sampel>/overlay.png`: hijau untuk kandidat slur, ungu untuk kandidat tie, jingga untuk bentuk yang belum bisa ditafsirkan, merah untuk celah yang didukung grayscale, biru untuk birama yang dilewati. Overlay diperbesar 2×. `notation_XX_residual.png` adalah mask bawah sebelum penggabungan fragmen.
+- Periksa `needs_review` dan `review_reasons`. Nada sama termasuk oktaf hanya mendukung **dugaan** tie. Jangan menggabungkan durasi atau mengubah lirik berdasarkan dugaan ini.
+- `data/annotations/curves.json` menyimpan kotak gambar asli, nomor digit awal dan akhir mulai 1, serta penanda lengkungan putus dan lintas birama. `[]` berarti baris negatif yang sudah diperiksa; kunci yang tidak ada berarti belum berlabel. Lihat `data/debug/interpretation/evaluation/curves_metrics.json` untuk hasil dan kesalahan per baris.
 
 ## Keputusan utama
 
@@ -148,8 +157,13 @@ flowchart TD
     D --> G
     E --> G
     F --> G
-    G -.-> H[7. Slur dan triplet]
-    H -.-> I[8. Encoder Parnumation]
+    D --> H[7A. Lengkungan bawah]
+    E --> H
+    D -.-> T[7B. Triplet]
+    G -.-> R[7C. Penyempurnaan alignment]
+    H -.-> R
+    T -.-> R
+    R -.-> I[8. Encoder Parnumation]
     I -.-> J[9. Pratinjau dan ekspor]
 ```
 
@@ -167,7 +181,7 @@ Tahap 1 menyimpan grayscale setelah crop serta mask biner setelah resize. Transf
 | Garis birama | Morfologi vertikal | Kelompokkan garis yang berdampingan; bedakan penutup dari angka `1` berdasarkan tinggi, bentuk, dan konteks. |
 | Titik oktaf | Komponen terhubung | Cari titik di atas atau bawah angka dengan pusat X yang berdekatan. |
 | Titik durasi | Komponen terhubung | Cari titik di sisi angka, dekat bagian bawah baris angka. Jangan hitung sebagai suku kata baru. |
-| Slur/tie (rencana) | Kontur dan analisis kelengkungan | Hubungkan ujung kurva dengan not terdekat, termasuk lintas birama. |
+| Kandidat slur/tie | Kontur, penggabungan fragmen dan regresi kuadratik | Hubungkan ujung kurva dengan not terdekat, termasuk lintas birama. Bandingkan nilai dan oktaf. |
 | Triplet (rencana) | OCR dan geometri | Cari penanda `3` di atas kelompok beserta garis atau kurungnya. |
 
 Fungsi OpenCV yang relevan: `cv2.getStructuringElement()`, `cv2.morphologyEx()`, `cv2.findContours()`, dan `cv2.connectedComponentsWithStats()`. Saring kandidat titik berdasarkan luas dan rasio lebar terhadap tinggi, lalu tentukan maknanya dari posisi. Periksa juga kemungkinan tanda baca lirik dan noise.
@@ -235,6 +249,7 @@ notation_detection/
 │   ├── annotations/     # Label visual per gambar untuk template dan evaluasi
 │   ├── recognized/      # Prediksi angka dan lirik per baris
 │   ├── aligned/         # Hubungan not dan lirik per gambar
+│   ├── interpreted/     # Lengkungan, rentang not dan dugaan slur/tie
 │   ├── debug/           # Overlay deteksi dan hubungan simbol
 │   └── output/          # Hasil ekspor
 ├── src/notation_detection/
@@ -263,6 +278,6 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 4. **Titik.** Bedakan oktaf atas, oktaf bawah, durasi, tanda baca, dan noise.
 5. **OCR angka dan lirik.** Tandai kesalahan pengenalan dan kesalahan segmentasi secara terpisah. Cek khusus digit rapat dan tanda hubung.
 6. **Analisis spasial dan penyelarasan.** Gambar garis penghubung not–suku kata pada overlay. Periksa urutan dan hubungan banyak not ke satu suku kata.
-7. **Simbol kompleks.** Uji lengkungan lintas birama pada sampel 4 serta triplet pada sampel 5, lalu gunakan hasilnya untuk memperbaiki penyelarasan.
+7. **Simbol kompleks.** Periksa lengkungan lintas birama pada sampel 4, 6, 8 dan celah samar sampel 6 (7A). Berikutnya, deteksi triplet pada sampel 5 (7B) lalu bandingkan penyelarasan sebelum dan sesudah informasi simbol ditambahkan (7C).
 8. **Encoder Parnumation.** Bandingkan kode dan tampilan dengan contoh acuan yang telah diverifikasi.
 9. **Ekspor dan integrasi web.** Prioritaskan JSON, TXT, dan preview HTML. Tambahkan DOCX/PDF serta antarmuka koreksi sesuai kebutuhan.

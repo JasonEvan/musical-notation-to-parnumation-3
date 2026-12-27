@@ -1,8 +1,8 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–6 sudah tersedia di notebook.** Not dan lirik sudah dipasangkan berdasarkan posisi. Tahap 7–9 masih berupa rencana.
+**Tahap 1–7A sudah tersedia di notebook.** Lengkungan bawah dideteksi terpisah dari penyelarasan lirik. Tahap 7B–9 masih berupa rencana.
 
-Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, lalu `.venv` untuk tahap 6. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
+Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, lalu `.venv` untuk tahap 6 dan 7A. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
 ## Peta alur
 
@@ -18,8 +18,15 @@ flowchart TD
     D -->|Garis birama| G[6. Penyelarasan not dan lirik]
     E -->|Titik durasi| G
     F --> G
-    G -.-> H[7. Interpretasi slur dan triplet]
-    H -.-> I[8. Encoder Parnumation]
+    B -->|Grayscale| H[7A. Lengkungan bawah]
+    D -->|Birama| H
+    E -->|Tinta residual dan oktaf| H
+    F -->|Nilai digit| H
+    E -.-> T[7B. Triplet]
+    G -.-> R[7C. Penyempurnaan alignment]
+    H -.-> R
+    T -.-> R
+    R -.-> I[8. Encoder Parnumation]
     I -.-> J[9. Pratinjau dan ekspor]
 ```
 
@@ -38,6 +45,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 5A | PaddleOCR dan korelasi template ternormalisasi | Apakah bukti cukup untuk menerima satu digit? |
 | 5B | PaddleOCR, posisi karakter CTC, dan proyeksi tinta | Apakah teks serta posisi setiap segmen cocok? |
 | 6 | Monotonic Alignment dengan Dynamic Programming | Apakah urutan dan rentang not tiap segmen benar? |
+| 7A | Analisis kontur, fragment linking, regresi kuadratik dan asosiasi ujung | Adakah bukti kurva, dan digit mana yang dihubungkan? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -427,7 +435,7 @@ Pusat not pertama harus berada dari `x − 1,5S` sampai `x + w + S`. Not lanjuta
 1. **Pasangan baris.** Ikuti `layout.json`, bukan nomor berkas. Gunakan `bbox_original` dan pulihkan X karakter sesuai skala. Setiap bait berdiri sendiri. Baris tanpa notasi masuk `unpaired_lyrics`, baris instrumental tetap disimpan. Hanya segmen huruf menjadi kandidat; tanda hubung dan tanda baca tetap ada di `tokens`.
 2. **Geometri.** Bandingkan posisi awal segmen dengan not pertama serta pusat segmen dengan pusat rentang not. Normalisasi jarak dengan median sela not atau tinggi digit, mana yang lebih besar. Tambahkan biaya untuk not lanjutan, terutama di luar kotak teks. Pilih jangkar pertama atau tengah sebagai `target_x`. Garis ketukan bukan batas wajib.
 3. **Simbol musik.** Istirahat `0` memutus kelompok. Titik durasi hanya disimpan sebagai referensi pada digit sebelumnya. Kelompok boleh melintasi garis birama, tetapi perlu diperiksa.
-4. **Pemeriksaan.** `margin` mengukur tambahan biaya jalur terbaik yang memasangkan segmen secara berbeda. Tandai margin di bawah 0,25, biaya di atas 0,85, OCR lemah, kelompok lintas birama, atau usulan pemenggalan. `many_to_one` belum tentu melisma. Bila jumlah inti vokal sesuai jumlah not, gunakan posisi karakter terdekat dengan sela not untuk mengusulkan batas tanpa memecah digraf. Simpan usulan terpisah dari teks asli. Slur dan triplet baru ditafsirkan pada tahap 7.
+4. **Pemeriksaan.** `margin` mengukur tambahan biaya jalur terbaik yang memasangkan segmen secara berbeda. Tandai margin di bawah 0,25, biaya di atas 0,85, OCR lemah, kelompok lintas birama, atau usulan pemenggalan. `many_to_one` belum tentu melisma. Bila jumlah inti vokal sesuai jumlah not, gunakan posisi karakter terdekat dengan sela not untuk mengusulkan batas tanpa memecah digraf. Simpan usulan terpisah dari teks asli. Tahap 6 tidak memakai hasil deteksi lengkungan atau triplet.
 5. **Evaluasi.** Setelah prediksi, bandingkan relasi digit–segmen dengan `data/annotations/alignment.json`. Kelompok hanya benar jika semua ID cocok. Ukur melisma terpisah dari segmen tanpa pemisah. Baris acuan yang hilang dan baris tanpa label dilaporkan terpisah.
 
 ### Membaca hasil dan batas evaluasi
@@ -450,11 +458,110 @@ Sembilan gambar yang sama dipakai untuk menyetel aturan dan memeriksa hasil. Ang
 
 Untuk sampel baru, tambahkan `data/sample/sampelN.png`, periksa crop dan jalankan tahap yang diperlukan. Pertahankan gambar berlabel lain untuk template 5A. Periksa overlay sebelum membaca skor: komponen yang tidak terdeteksi tidak otomatis menjadi kesalahan OCR. Lihat `missing` dan `unscored` pada evaluasi 5B dan 6. Simpan gambar uji independen di luar proses penyetelan aturan.
 
+## Step 7A — Lengkungan di bawah not: kandidat slur dan tie
+
+[Notebook 07A](notebooks/07a_curve_detection.ipynb) mencari **bukti visual** sebelum menafsirkan makna musikal. Masukan: grayscale dan transformasi tahap 1, `layout.json`, `lines.json`, `dots.json`, `without_dots.png` dan `digits.json`. Tidak perlu model baru. Tahap ini tidak membaca pasangan lirik sebagai acuan, sehingga hasilnya dapat dibandingkan dengan tahap 6 secara terpisah.
+
+### Metode yang digunakan pada Step 7A
+
+| Metode | Fungsi di notebook | Tujuan dan alasan pemilihan |
+|---|---|---|
+| **Residual Mask Extraction** | `lower_mask` | Sisakan tinta di bawah digit agar badan angka dan penanda triplet tidak ikut dianalisis sebagai lengkungan. |
+| **Connected Component Analysis (CCA)** | `fragments` → `cv2.connectedComponentsWithStats` | Kelompokkan piksel yang terhubung dalam 8 arah. Sambungan diagonal tetap utuh meskipun garis hanya setebal satu piksel. |
+| **Contour Analysis** | `fragments` → `cv2.findContours`, `cv2.contourArea` | Gunakan hierarki kontur untuk membedakan bentuk berlubang dari goresan terbuka. Regresi memakai pusat tinta per kolom, bukan tepi kontur. |
+| **Fragment Linking** | `bridge`, `chains` | Hubungkan fragmen hanya jika geometri ujung dan kontras grayscale mendukung sambungan. Hindari menyatukan dua kurva terpisah. |
+| **Quadratic Polynomial Regression** | `fit_curve` → `np.polyfit` derajat 2 | Estimasikan arah lengkungan dengan metode kuadrat terkecil (*least squares*). Periksa juga kedalaman dan lereng agar kurva yang bagian tengahnya datar tidak dinilai dari parabola saja. |
+| **Endpoint Association** | `associate` → `nearest` | Cari digit terdekat pada sumbu X untuk setiap ujung, tanpa memutus pencarian di garis birama. |
+| **Pitch Comparison** | `associate` | Bandingkan nilai digit dan pergeseran oktaf di seluruh rentang. Digit yang sama pada oktaf berbeda tidak dianggap nada yang sama. |
+| **Intersection over Union (IoU)** | `iou`, `evaluate` | Cocokkan kotak prediksi dengan anotasi berdasarkan luas tumpang tindih. Nilai ketepatan ID ujung secara terpisah agar kesalahan asosiasi tidak disamakan dengan kegagalan deteksi. |
+
+Lima metode pertama mendeteksi bentuk. Dua berikutnya menghubungkan bentuk dengan not dan mengusulkan makna musikal. IoU hanya digunakan saat evaluasi, bukan untuk memilih kurva saat prediksi.
+
+### Alur deteksi dan evaluasi
+
+```mermaid
+flowchart TD
+    A[Salinan tanpa garis dan titik] --> B[Mask residual di bawah digit]
+    B --> C[Komponen 8 arah dan kontur]
+    C --> D[Jejak pusat tinta per kolom]
+    D --> E{Celah dan arah sesuai?}
+    E -->|Ya| F{Ada bukti grayscale?}
+    F -->|Ya| G[Gabungkan fragmen tanpa mengisi piksel]
+    E -->|Tidak| H[Periksa bentuk secara terpisah]
+    F -->|Tidak| H
+    G --> I[Ukur kedalaman, lereng dan regresi kuadratik]
+    H --> I
+    I --> J[Kurva lolos uji geometri]
+    J --> K[Pasangkan ujung ke digit dan catat birama]
+    L[Nilai digit dan titik oktaf] --> M[Usulkan slur, tie atau unknown]
+    K --> M
+    M --> N[JSON dan overlay]
+    N --> O[Evaluasi kotak dan pasangan ujung]
+    P[Anotasi visual] --> O
+```
+
+### 1. Residual mask dan analisis kontur
+
+`H` adalah `digit_height` tahap 4. Kosongkan area sebelum `floor(digit_bottom)` dan kotak badan digit pada **salinan** mask. Jangan membagi baris di garis birama: lengkungan panjang dapat melintasinya. Langkah ini juga memisahkan penanda triplet yang berada di atas zona angka.
+
+Gunakan komponen terhubung 8 arah dengan lebar minimal `max(2 px, 0,10H)` dan tinggi maksimal `0,80H`. `findContours` dengan `RETR_CCOMP` menolak objek tertutup yang luas lubangnya melebihi 10% luas kotak. Untuk setiap kolom, rata-ratakan Y piksel tinta komponen tersebut. Gunakan pusat piksel `(x + 0,5; y + 0,5)` agar garis tebal hanya menyumbang satu titik per kolom.
+
+### 2. Fragment linking dengan bukti grayscale
+
+Pada sampel 6 baris pertama terdapat celah tujuh kolom di mask Otsu. Closing global berisiko menyambungkan dua kurva yang berbeda. Karena itu, urutkan fragmen menurut X dan uji dua tetangga:
+
+- Celah positif maksimal `0,55H`, selisih Y ujung dalam maksimal `0,15H`. Tolak sambungan bila salah satu ujung sudah naik lebih dari `0,08H` dibanding bagian dalamnya, diukur pada jendela sekitar `0,18H`.
+- Interpolasikan garis penghubung kedua ujung hanya untuk menentukan area pencarian. Pada grayscale yang disesuaikan dengan skala mask, ambil piksel tergelap per kolom dalam radius `max(1 px, round(0,07H))`. Acuan latar adalah persentil ke-90 di sekitar celah, hingga satu `H` secara vertikal.
+- Minimal 70% kolom harus lebih gelap setidaknya 32 tingkat intensitas dari latar. Simpan `gaps` dengan X awal, X akhir eksklusif, dan `gray_support`. Jangan menambahkan titik sintetis ke regresi. Jika gabungan gagal uji bentuk, periksa kembali fragmennya satu per satu.
+
+### 3. Curve fitting dan validasi bentuk
+
+Rentang kandidat harus selebar minimal `max(5 px, 0,5H)`, rasio lebar/tinggi minimal 1,7, dan tinggi maksimal `0,8H`. `coverage` adalah jumlah kolom teramati dibagi lebar rentang, minimal 0,65. Normalisasikan X menjadi `t = 2(x − x_awal)/(x_akhir − x_awal) − 1`.
+
+Regresi kuadratik **least squares** memilih `a, b, c` yang meminimalkan jumlah kuadrat selisih antara Y teramati dan `ŷ = a·t² + b·t + c`. Karena Y bertambah ke bawah, kurva berbentuk mangkuk memerlukan `a < 0`. Galat relatif `E = sqrt(mean((y − ŷ)²)) / H` maksimal 0,11.
+
+Kurva dengan bagian tengah datar tidak cukup dinilai dari parabola saja. Hitung kedalaman `D` dari median Y pada `abs(t) ≤ 0,4` dikurangi Y ujung yang lebih rendah di gambar, lalu bagi `H`. Syaratnya `D ≥ 0,065`. Pada sekitar `0,20H` titik di setiap ujung, lereng kiri minimal `+0,08` dan kanan maksimal `−0,08`. Garis lurus gagal uji ini.
+
+`confidence = (coverage + min(1, D/0,18) + 1 − E/0,11) / 3` mengukur bentuk, bukan probabilitas slur/tie. Nilai `< 0,70` memicu `weak_shape`. Setiap kurva hasil penyambungan memicu `fragmented` walaupun skornya tinggi.
+
+### 4. Endpoint association dan interpretasi musikal
+
+Cari pusat X digit terdekat untuk masing-masing ujung dalam batas `0,55H`. Jika selisih jarak dua pilihan terdekat `< 0,12H`, tandai `ambiguous_endpoint`. Kedua ujung harus menunjuk digit berbeda dalam urutan naik; jika gagal, simpan bentuk dengan ID ujung `null` dan `unresolved_endpoints`. `digit_ids` memuat seluruh rentang inklusif. `crossed_barline_ids` memakai pusat X birama di antara ujung visual.
+
+Bandingkan pasangan `(nilai digit, jumlah titik oktaf atas − jumlah titik oktaf bawah)` untuk semua digit dalam rentang:
+
+| Bukti | `interpretation` | Tindakan |
+|---|---|---|
+| Terdapat nada berbeda | `slur_candidate` | Pertahankan rentang not |
+| Dua nada sama termasuk oktaf | `tie_candidate` | `confirm_tie`: nada sama belum membuktikan tie |
+| Lebih dari dua nada identik | `unknown` | `repeated_pitch` |
+| Ujung ambigu/tidak ditemukan, istirahat, atau digit tidak pasti | `unknown` | Periksa alasan di `review_reasons` |
+
+Belum ada penggabungan durasi atau perubahan alignment. Metode ini hanya mencari lengkungan **di bawah** digit. Tinta yang bertumpang tindih dengan badan angka dapat hilang dari mask residual. Fragmen yang tidak bertetangga menurut X tidak dicoba sebagai pasangan.
+
+### 5. Keluaran dan evaluasi
+
+- `data/interpreted/<sampel>/curves.json`: ID kurva berlaku per `line_id`. `bbox`, `fragment_boxes`, `curve_points`, `gaps` dan koefisien `fit` memakai koordinat potongan, dengan X fit dinormalisasi. `bbox_processed`, `bbox_original` dan `curve_points_original` menelusuri lokasi ke mask dan gambar asli.
+- `data/debug/interpretation/curves/<sampel>/`: `notation_XX_residual.png` dan `overlay.png`. Warna merah hanya menunjukkan celah yang dihubungkan, bukan tinta yang teramati. Lihat [README](README.md) untuk legenda.
+- `data/annotations/curves.json`: 17 baris acuan, termasuk 11 baris negatif. Ada 11 lengkungan, satu putus pada sampel 6 dan tiga lintas birama pada sampel 4, 6, 8. Anotasi dibaca setelah prediksi, bukan untuk menentukan ambang per gambar.
+- `data/debug/interpretation/evaluation/curves_metrics.json`: cocokkan kotak per baris secara satu lawan satu dari IoU terbesar, minimum 0,5. IoU = luas irisan dibagi luas gabungan kotak asli. Pasangan cocok menjadi TP, prediksi tersisa FP, acuan tersisa FN. `precision = TP/(TP+FP)`, `recall = TP/(TP+FN)`, `F1 = 2TP/(2TP+FP+FN)`. Penyebut nol menghasilkan `null`.
+- `endpoint_accuracy` mensyaratkan kedua ID ujung benar di antara TP. `fragmented_recall` dan `cross_barline_recall` memakai seluruh acuan kategori terkait sebagai penyebut; kedua ujung dan status khusus harus benar. `missing` dan `unscored` dilaporkan terpisah. Metrik tidak mengukur kebenaran interpretasi musikal atau akurasi pada font baru.
+
+### Acuan regresi Step 7A
+
+Pada sembilan sampel, 11 lengkungan terdeteksi dari 11 acuan, tanpa FP atau FN (precision, recall dan F1 masing-masing 1,00). Kedua ujung benar pada 11/11 kurva, termasuk 1/1 kurva putus dan 3/3 kurva lintas birama. Tidak ada deteksi pada 11 baris negatif. Tujuh kolom celah di sampel 6 baris pertama memiliki bukti grayscale.
+
+Interpretasi menghasilkan 8 kandidat slur dan 3 kandidat tie. Empat kurva ditandai untuk ditinjau: tiga kandidat tie dan satu kurva terputus. Jumlah ini bukan skor akurasi interpretasi.
+
 ## Rencana berikutnya — belum diimplementasikan
 
-### Step 7 — Slur dan triplet
+### Step 7B — Triplet
 
-Gunakan potongan notasi lengkap untuk menelusuri lengkungan dan kedua ujungnya, termasuk lintas birama. Bedakan angka `3` penanda triplet dari not `3`. Gunakan hasilnya untuk memperbaiki kelompok ritme dan penyelarasan lirik.
+Bedakan angka `3` penanda triplet di zona atas dari not `3` dengan posisi, bentuk pengapit dan pengenalan angka. Kaitkan kelompok ke rentang not tanpa mengubah hasil tahap 5A.
+
+### Step 7C — Penyempurnaan alignment
+
+Gunakan bukti simbol sebagai masukan tambahan dan bandingkan dengan hasil tahap 6. Jangan memaksa satu suku kata untuk setiap kelompok triplet atau menganggap semua lengkungan sebagai tie.
 
 ### Step 8 — Encoder Parnumation
 
