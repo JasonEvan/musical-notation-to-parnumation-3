@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–8A sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Analisis font 8A berjalan mandiri dengan `.venv`. Tahap 8B–9 masih berupa rencana.
+**Tahap 1–8B sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Analisis font 8A berjalan mandiri dengan `.venv`. Tahap 8B memakai kernel yang sama dan memerlukan 7C serta 8A. Tahap 8C–9 masih berupa rencana.
 
 Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, **Python (notation OCR)** untuk 7B, lalu `.venv` untuk 7C. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -30,8 +30,8 @@ flowchart TD
     H --> R
     T --> R
     Fonts[Parnumation 3 dan Arial] --> A8[8A. Analisis font 48 pt]
-    A8 -.-> I[8B. Encoder Parnumation]
-    R -.-> I
+    A8 --> I[8B. Encoder Parnumation]
+    R --> I
     I -.-> L8[8C. Tata letak dan spasi]
     L8 -.-> V8[8D. Validasi render]
     V8 -.-> J[9. Ekspor dan validasi PPTX]
@@ -56,6 +56,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 7B | Komponen zona atas, pengelompokan geometris, OCR penanda dan asosiasi triplet | Apakah angka yang diapit benar-benar `3` dan menaungi tiga anggota beam yang sama? |
 | 7C | Constrained Dynamic Programming dan perbandingan berpasangan | Apakah simbol mendukung hubungan lirik tanpa mengubah pasangan yang benar? |
 | 8A | Metrik TrueType, rasterisasi FreeType dan profil proyeksi | Apakah spasi menggeser not tanpa memutus beam? |
+| 8B | Pengurutan spasial, pemetaan karakter dan pelapisan rentang | Apakah setiap simbol berada di slot dan kelompok yang benar? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -773,9 +774,43 @@ flowchart TD
 
 **Hasil lokal.** Parnumation 3: 151 entri Unicode, Arial: 2792. Keduanya 2048 unit/em. Satu slot Parnumation 28,8046875 pt, berbeda dari spasi Arial 13,3359375 pt. Untuk `jklJKL` dengan 0–3 spasi yang didahului prefiks, 24/24 pola memiliki jumlah pita dan jangkauan yang sesuai. Tiga kontrol tanpa pengulangan prefiks gagal menjangkau digit kedua sebagaimana diharapkan. Hasil ini khusus pasangan digit biasa dan renderer lokal, bukan validasi PowerPoint atau seluruh kombinasi simbol.
 
+## Step 8B — Encoding Parnumation
+
+[Notebook](notebooks/08b_parnumation_encoding.ipynb) · [Modul](src/notation_detection/parnumation.py) · [Aturan karakter](PARNUMATION.md)
+
+```mermaid
+flowchart TD
+    A[7C. notation.json per gambar] --> B[Gabungkan digit, titik durasi dan birama]
+    B --> C[Urutkan pusat X asli]
+    C --> D[Bangun slot dan indeks ID]
+    D --> E[Hitung tingkat beam per sisi]
+    D --> F[Petakan triol dan rentang kurva]
+    E --> G[Gabungkan prefiks dan karakter dasar]
+    F --> G
+    G --> H[Audit ID dan langkah tiap slot]
+    M[8A. font_metrics.json] --> H
+    H --> I[JSON dan TXT UTF-8]
+    H --> J[PNG dan ringkasan evaluasi]
+```
+
+| Metode | Implementasi | Alasan |
+|---|---|---|
+| Pemetaan berbasis tabel dan relasi ID | `_digit_code`, `OCTAVES`, `BARS` | Titik oktaf mengubah kode digit tanpa slot baru. Istirahat tetap `0`. Tidak mengira-ngira nada yang hilang. |
+| Pengurutan spasial stabil | `_center`, `encode_line` | Satukan `digit.x` dengan `bbox_original.x + w/2` titik durasi dan birama. Titik tanpa digit sebelumnya tetap ada. Jangan campur koordinat crop dan gambar asli. |
+| Indeks slot dan pelapisan interval | `encode_line` | ID berlaku per baris. Beam mengikuti sisi antarslot; triol dan kurva mengikuti rentang inklusif. Dengan demikian prefiks dapat bertumpuk tanpa menambah lebar. |
+| Audit multiset dan metrik desain | `audit`, `Counter`, `font_metrics.json` | Bandingkan ID digit, birama, titik durasi dan oktaf dengan sumber termasuk jumlah kemunculan. Jumlah advance karakter setiap slot harus 1229 unit untuk font 8A ini. |
+| Rasterisasi FreeType | `preview`, Pillow `Layout.BASIC` | Hitung kotak string per baris dengan anchor baseline kiri, tambah margin agar tinta di luar advance terlihat. Simulasi 48 pt pada 144 dpi, bukan PowerPoint. |
+
+**Aturan.** Untuk beam dari indeks `a` ke `b`, ambil tingkat maksimum semua beam yang melintasi sisi `a ≤ i < b`; 0/1/2/3 menjadi kosong/`j`/`k`/`l`. Keanggotaan harus berurutan selain spasi. Beam satu anggota memakai satu sisi ke spasi penyangga dan ditandai `single_slot_beam`. Tanpa anggota, `empty_beam` tidak digambar. ID spasi tak dikenal, jumlah negatif/bukan integer, pitch tidak valid atau beam melompati simbol lain menghentikan encoding.
+
+Triol yang diterima harus bertanda 3, tiga digit berurutan dan tanpa review. Jika tidak, `unsupported_triplet` atau `non_contiguous_triplet`. Kurva tanpa ujung yang dapat dipakai menghasilkan `missing_curve_span`. Rentang mencakup titik dan birama di tengah. Kurva tertunda tetap digambar berdasarkan bentuknya tanpa mengonfirmasi tie atau mengubah lirik. Noise tidak ditulis; dua kandidat napas belum dikonversi menjadi tanda baca. Kandidat vertikal, penanda tak berpasangan dan rincian keraguan OCR tetap dapat ditelusuri ke 7C.
+
+**Kontrak.** `data/output/<sampel>/parnumation.json` menyimpan `image`, jalur relatif `source`, `unpaired_lyrics`, `needs_review` dan `lines[]`. Tiap baris menyimpan `line_id`, `code`, `slots[]`, `lyrics[]` (nama crop, teks, alignment), `pending_curve_ids`, `confirmed_tie_ids`, `source_needs_review`, `encoding_review` dan `needs_review` gabungan. Tiap slot menyimpan `id`, `x` asli (keduanya null untuk spasi), `base`, `beam_ids`, `octave_dot_ids`, `curve_ids`, `triplet_id`, `upper`, `beam`, `lower` dan `code`. Gunakan ID, bukan indeks karakter, untuk mengambil pasangan lirik. `parnumation.txt` memuat not saja. Pratinjau dan `metrics.json` berada di `data/debug/parnumation/encoding/`.
+
+**Regresi.** Sembilan sampel acuan mencakup 17 baris, 214 digit termasuk 5 istirahat, 27 titik oktaf, 43 titik durasi, 66 birama, 80 beam, 11 kurva (4 tertunda) dan 3 triol. Enam beam satu anggota dan dua kandidat napas perlu pemeriksaan encoding. Notebook membandingkan 12 pola spasi dengan 8A dan menguji lengkungan pendek serta panjang. Hitungan ini mengukur cakupan terhadap 7C, bukan akurasi terhadap transkripsi manual.
+
 ## Rencana berikutnya — belum diimplementasikan
 
-- **8B:** gabungkan struktur 7C dengan aturan karakter 8A; pisahkan kode simbol dari keputusan jarak.
 - **8C:** tata kelompok not dan lirik Arial berdasarkan jangkar, lebar teks dan ruang slide. Pertahankan 48 pt; pecah baris atau slide bila perlu.
 - **8D:** bandingkan hasil render dengan gambar sumber, termasuk benturan dan garis yang terpotong.
 - **9A–9B:** buat PPTX dengan teks yang dapat diedit lalu validasi posisi, font dan pemenggalan di PowerPoint.

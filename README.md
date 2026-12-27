@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 8A, analisis Parnumation 3 dan Arial pada 48 pt. Target akhir adalah slide PowerPoint dengan not dan lirik yang dapat diedit. Encoder dan ekspor PPTX belum diimplementasikan.
+**Status:** tahap 8B, encoding Parnumation 3 per baris. Target akhir adalah slide PowerPoint dengan not dan lirik yang dapat diedit. Tata letak dinamis dan ekspor PPTX belum diimplementasikan.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -104,6 +104,14 @@ Buka [08a_parnumation_analysis.ipynb](notebooks/08a_parnumation_analysis.ipynb) 
 - Di `data/debug/parnumation/`, lihat `character_map.png`, `octave_experiments.png`, `beam_experiments.png` dan `legato_experiments.png`. Titik tengah pada **label** menandai spasi. Panel hanyalah simulasi 144 dpi.
 - `font_metrics.json` memuat metrik kedua font dan pengukuran eksperimen. Baca [aturan karakter dan spasi](PARNUMATION.md) sebelum memakai hasilnya untuk layout.
 
+## Menjalankan tahap 8B — kode Parnumation
+
+Setelah 7C dan 8A, buka [08b_parnumation_encoding.ipynb](notebooks/08b_parnumation_encoding.ipynb) di `.venv` dan pilih **Run All**. Notebook membaca semua `data/interpreted/*/notation.json` dan metrik font tanpa mengulang OCR.
+
+- `data/output/<sampel>/parnumation.txt` berisi satu baris kode per baris notasi. Buka sebagai UTF-8, gunakan font **Parnumation 3** dan pertahankan semua spasi. Ini versi padat, belum mengikuti posisi lirik.
+- `data/output/<sampel>/parnumation.json` menyimpan kode, slot, lirik dan alignment. Periksa `encoding_review` serta peringatan sumber 7C sebelum menggunakan hasil.
+- `data/debug/parnumation/encoding/<sampel>/preview.png` menampilkan not pada 48 pt; `data/debug/parnumation/encoding/metrics.json` merangkum cakupan dan alasan review. Lihat [aturan encoder](PARNUMATION.md) dan [metode 8B](FLOW.md#step-8b--encoding-parnumation).
+
 ## Keputusan utama
 
 - Gunakan OpenCV untuk bentuk dan tata letak, PaddleOCR untuk membaca angka dan lirik, lalu analisis hubungan antarelemen berdasarkan koordinat. Pengenalan simbol musik (OMR) membutuhkan konteks yang tidak diberikan OCR teks saja.
@@ -192,8 +200,8 @@ flowchart TD
     H --> R
     T --> R
     Fonts[Parnumation 3 dan Arial] --> A8[8A. Analisis font 48 pt]
-    A8 -.-> I[8B. Encoder Parnumation]
-    R -.-> I
+    A8 --> I[8B. Encoder Parnumation]
+    R --> I
     I -.-> L8[8C. Tata letak dan spasi]
     L8 -.-> V8[8D. Validasi render]
     V8 -.-> J[9. Ekspor dan validasi PPTX]
@@ -251,9 +259,9 @@ Tahap 6 memakai **Monotonic Alignment dengan Dynamic Programming**. Setiap bait 
 
 Tahap 7C menambahkan bukti slur dan kendala tie terkonfirmasi. Triplet tidak menentukan jumlah suku kata. Tahap 8A mengukur lebar karakter; benturan teks pada slide belum diperiksa.
 
-### 5. Encoder dan keluaran (rencana)
+### 5. Encoder dan keluaran
 
-Buat encoder berbasis aturan setelah struktur musik terbentuk. Kumpulkan contoh gambar beserta kode Parnumation yang benar untuk angka, oktaf, titik durasi, ketukan bertingkat, birama, slur/tie, dan triplet. Periksa hasil render memakai font sebenarnya. Jangan menebak aturan kode hanya dari `j5j 5`.
+[Encoder 8B](src/notation_detection/parnumation.py) menghasilkan JSON dan TXT. Format lain masih berupa rencana. Cakupan simbol bukan ukuran akurasi visual; periksa hasil render dengan contoh acuan.
 
 | Format | Fungsi |
 | --- | --- |
@@ -291,8 +299,8 @@ notation_detection/
 │   ├── detection/       # beam.py, barline.py, dot.py, slur.py, tuplet.py
 │   ├── recognition/     # digit.py, lyric.py
 │   ├── alignment.py     # Solver dan evaluasi bersama tahap 6 dan 7C
+│   ├── parnumation.py   # Encoder karakter dan rentang simbol tahap 8B
 │   ├── analysis/        # spatial.py, notation.py
-│   ├── encoding/        # parnumation.py
 │   ├── exporters/       # json_exporter.py, text_exporter.py, html_exporter.py
 │   ├── models/          # bounding_box.py, symbol.py, note.py, lyric.py, score.py
 │   ├── visualization/   # overlay.py

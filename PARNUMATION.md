@@ -36,6 +36,16 @@ Pemetaan visual tidak memutuskan apakah suatu lengkung adalah slur atau tie. Gun
 
 Dua contoh acuan pengguna adalah `j56` dan `j5j 6`. Pada kontrol `j5 6`, spasi menggeser `6` tanpa memperpanjang garis. `j5k67` adalah eksperimen pergantian tingkat, bukan bukti semua pola campuran benar.
 
+## Encoder 8B
+
+[Modul Python](src/notation_detection/parnumation.py) menyediakan `encode_line(line, gaps=None)` untuk satu baris 7C. `gaps` memetakan ID digit, titik durasi atau birama ke jumlah spasi sesudahnya. Contoh `{'digit_001': 1}` mengubah `j56` menjadi `j5j 6` bila digit pertama adalah `5` dan keduanya berbagi satu beam. Gunakan kembali baris sumber saat mengubah jarak, jangan menyisipkan spasi langsung ke string.
+
+- Urutan per slot: pengapit/penanda triol, beam, lengkung bawah, karakter dasar. Setiap slot menggeser kursor satu langkah. Spasi juga dapat membawa prefiks.
+- Untuk tiga slot dengan satu beam utama dan beam kedua di dua slot terakhir, hasilnya `j5k67`. Dua kelompok terpisah tidak berbagi garis. Jika beam hanya punya satu anggota, gunakan minimal satu spasi setelahnya agar garis tidak menaungi not berikut. Ini pendekatan visual, bukan penambahan durasi. Jangan memangkas spasi akhir.
+- Lengkung bawah sepanjang 2–5 slot memakai `f`, `g`, `h`, `i`. Untuk rentang lebih panjang, gunakan `z` pada awal, `x` di setiap slot tengah dan `c` di akhir, termasuk bila melintasi birama. Makna tie tidak disimpulkan dari kode.
+- Triol padat memakai `v`, `Â`, `m` pada tiga digit, ditambah prefiks beam yang sesuai. Ekstensi `b` pada spasi dalam triol masih eksperimental (`extended_triplet`). Pengali durasi 2/3 tetap berada di sumber 7C.
+- `encoding_review` menunjukkan simbol yang dilewatkan atau didekati. Periksa juga `pending_curve_ids` dan `source_needs_review`. Mode padat belum menyesuaikan lebar lirik.
+
 ## Implikasi untuk PPTX
 
 Pada 48 pt, langkah digit dan spasi Parnumation adalah 1229 × 48 / 2048 = 28,8046875 pt. Lebar tinta `j` sendiri sekitar 46,57 pt tetapi langkahnya nol. Di Arial, spasi 13,34 pt, `i` 10,66 pt dan `m` 39,98 pt. Jadi jangan menyalin jumlah spasi not ke lirik. Gunakan pusat slot untuk not, lalu ukur lebar segmen lirik sebelum memosisikannya. Sisakan ruang di atas dan bawah baseline untuk tinta yang melampaui metrik baris, terutama triol dan lengkungan.
