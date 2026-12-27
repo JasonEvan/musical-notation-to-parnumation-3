@@ -1,8 +1,8 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–5A sudah tersedia di notebook.** Hasil terakhir berupa prediksi nilai angka beserta posisi, titik, dan hubungan dengan garis. Tahap 5B–9 masih berupa rencana.
+**Tahap 1–5B sudah tersedia di notebook.** Angka dan lirik sudah memiliki posisi masing-masing. Tahap 6–9 masih berupa rencana.
 
-Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4 dan **Python (notation OCR)** untuk 5A. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
+Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4 dan **Python (notation OCR)** untuk 5A dan 5B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
 ## Peta alur
 
@@ -13,7 +13,7 @@ flowchart TD
     C -->|Notasi| D[3. Deteksi garis]
     D -->|Salinan tanpa garis| E[4. Deteksi titik dan lokasi angka]
     E -->|Kandidat angka| F[5A. Pengenalan angka]
-    C -.->|Baris lirik| L[5B. Pengenalan lirik]
+    C -->|Baris lirik| L[5B. Pengenalan lirik]
     L -.-> G
     D -.->|Kelompok ketukan dan birama| G[6. Penyelarasan not dan lirik]
     E -.->|Oktaf dan titik durasi| G
@@ -264,11 +264,33 @@ flowchart TD
 
 **Keluaran:** `data/recognized/<sampel>/<baris>/digits.json` menyimpan keputusan, prediksi masing-masing metode, dan metadata digit tahap 4. Periksa `data/debug/recognition/evaluation/digits.png` untuk membandingkan hasil dengan acuan.
 
+## Step 5B — Pengenalan lirik
+
+[Notebook 05B](notebooks/05b_lyric_recognition.ipynb) menggunakan **PaddleOCR `en_PP-OCRv5_mobile_rec`** melalui `TextRecognition` pada CPU. Deteksi teks tidak diulang karena tahap 2 sudah menentukan area lirik.
+
+```mermaid
+flowchart TD
+    A[Layout dan crop lirik] --> B[Grayscale dan biner]
+    B --> C[Baris utuh]
+    B --> D[Kelompok berdasarkan celah tinta]
+    C --> E[PaddleOCR: teks, skor dan posisi karakter CTC]
+    D --> E
+    E --> F[Pilih berdasarkan kesepakatan dan skor]
+    F --> G[Token huruf, tanda hubung dan tanda baca]
+    G --> H[Perbaiki batas dengan proyeksi tinta]
+    H --> I[JSON dan overlay]
+    I --> J[Evaluasi teks dan posisi]
+    K[Anotasi visual] --> J
+```
+
+1. **Masukan.** Ambil semua baris lirik termasuk `unpaired_lyrics`. Abaikan bintik kecil yang terisolasi di atas baris saat mencari batas. Celah lebih dari 80% tinggi baris memisahkan kelompok. Jika hanya ada satu kelompok, pakai hasil baris tanpa inferensi ulang.
+2. **Pemilihan.** Jika semua skor di bawah 0,90, baca juga kedua versi baris dengan lebar 1,5 kali untuk huruf sempit. Rapikan spasi di sekitar tanda hubung dan tanda baca tanpa mengubah kapitalisasi atau memperbaiki ejaan. Pilih teks nonkosong dengan suara terbanyak, lalu skor OCR tertinggi. Skor kelompok dirata-ratakan menurut panjang teks. Perbedaan prediksi, crop lemah, dan kotak bermasalah ditandai untuk diperiksa.
+3. **Lokalisasi.** `return_word_box=True` memberikan indeks waktu karakter, bukan kotak presisi. Petakan ke X lokal dengan memperhitungkan padding dan pelebaran. Gunakan goresan pendek di tengah tinggi baris sebagai batas tanda hubung. Untuk batas lain, cari pemisah dengan sedikit tinta di antara karakter bersebelahan, lalu rapatkan kotak ke tinta. Simpan `bbox`, `bbox_processed`, `bbox_original` dan `center_x` lokal. `syllable` berarti segmen visual: `Engkau` tetap satu segmen bila tidak ada pemisah. Belum ada hubungan ke digit.
+4. **Evaluasi.** Bandingkan teks dengan `data/annotations/lyrics.json` sesudah prediksi. CER menghitung total substitusi, sisipan, dan penghapusan dibagi panjang acuan. Ukur kecocokan pusat X secara berurutan dalam toleransi ¼ tinggi baris tanpa mensyaratkan ejaan benar. `missing` dan `unscored` tidak masuk CER.
+
+**Keluaran:** `data/recognized/<sampel>/lyrics_XX/lyrics.json`, `data/debug/recognition/lyrics/<sampel>/lyrics_XX/overlay.png` dan `data/debug/recognition/evaluation/lyrics_metrics.json`.
+
 ## Rencana berikutnya — belum diimplementasikan
-
-### Step 5B — Pengenalan lirik
-
-Uji PaddleOCR pada baris lirik. Diperlukan posisi karakter atau suku kata, bukan hanya satu kotak per baris.
 
 ### Step 6 — Penyelarasan not dan lirik
 

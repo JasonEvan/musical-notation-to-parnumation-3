@@ -1,0 +1,19 @@
+{
+  "sampel1/lyrics_01": {"text": "Ki-ra-nya se-ga-la bang-sa me-nyem-bah", "centers_x": [28, 110, 194, 280, 359, 453, 554, 700, 782, 861, 945]},
+  "sampel1/lyrics_02": {"text": "Eng-kau ya Tu-han.", "centers_x": [44, 114, 171, 239, 330]},
+  "sampel2/lyrics_01": {"text": "Al-le-lu-ya, al-le-lu-ya, al-le-lu-ya.", "centers_x": [66, 134, 341, 414, 545, 616, 756, 898, 1030, 1099, 1238, 1312]},
+  "sampel3/lyrics_01": {"text": "Per-li-hat-kan-lah ke-pa-da ka-mi ka-sih se-tia-Mu, ya Tu-", "centers_x": [44, 106, 222, 282, 342, 392, 438, 487, 569, 644, 706, 756, 803, 887, 938, 998, 1052]},
+  "sampel3/lyrics_02": {"text": "han, dan be-ri-lah ka-mi ke-se-la-mat-an yang da-ri pa-da-", "centers_x": [44, 119, 174, 250, 312, 370, 425, 489, 534, 594, 647, 730, 794, 876, 925, 990, 1047]},
+  "sampel3/lyrics_03": {"text": "Mu.", "centers_x": [41]},
+  "sampel4/lyrics_01": {"text": "Ji-wa-ku ber-so-rak-so-rai di da-lam Al-lah-ku.", "centers_x": [25, 74, 155, 211, 276, 341, 414, 483, 521, 592, 647, 708, 788, 869]},
+  "sampel5/lyrics_01": {"text": "A-ku hen-dak me-nyanyi-kan ka-sih se-ti-a-Mu ya Tu-han se-", "centers_x": [49, 100, 169, 253, 328, 433, 540, 633, 720, 793, 863, 911, 1001, 1064, 1145, 1221, 1289]},
+  "sampel5/lyrics_02": {"text": "la-ma-la-ma-nya.", "centers_x": [52, 124, 185, 256, 333]},
+  "sampel6/lyrics_01": {"text": "Be-ri-kan-lah ke-pa-da Tu-han", "centers_x": [34, 72, 157, 239, 367, 411, 454, 502, 583]},
+  "sampel6/lyrics_02": {"text": "ke-mu-li-a-an dan ke-ku-a-sa-an.", "centers_x": [31, 71, 104, 159, 226, 328, 365, 395, 419, 481, 547]},
+  "sampel7/lyrics_01": {"text": "Pa-da ha-ri i-ni, ka-lau ka-mu mende-ngar su-a-ra", "centers_x": [39, 71, 101, 139, 190, 231, 282, 316, 359, 404, 458, 527, 566, 591, 632]},
+  "sampel7/lyrics_02": {"text": "Tu-han, ja-ngan-lah ber-te-gar ha-ti.", "centers_x": [38, 82, 168, 227, 274, 310, 347, 404, 443, 504]},
+  "sampel8/lyrics_01": {"text": "Ya Tu-han, ka-sih se-ti-a-Mu ke-kal a-ba-di.", "centers_x": [31, 69, 124, 196, 228, 256, 287, 319, 369, 402, 436, 469, 517, 576]},
+  "sampel8/lyrics_02": {"text": "Ja-ngan-lah Kau ting-gal-kan bu-at-an ta-ngan-Mu.", "centers_x": [29, 67, 111, 151, 188, 227, 266, 302, 342, 378, 421, 456, 507]},
+  "sampel9/lyrics_01": {"text": "Engkau mem-buka tangan-Mu, ya Tu-han, dan memu-as-kan ka-", "centers_x": [55, 118, 171, 230, 284, 314, 344, 379, 425, 477, 535, 570, 603]},
+  "sampel9/lyrics_02": {"text": "mi.", "centers_x": [31]}
+}

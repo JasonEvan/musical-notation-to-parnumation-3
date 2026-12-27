@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 5A, pengenalan angka 0–7. Pengenalan lirik (5B) dan encoder Parnumation belum diimplementasikan.
+**Status:** tahap 5B, pengenalan angka dan lirik beserta koordinat. Penyelarasan lirik ke not dan encoder Parnumation belum diimplementasikan.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -50,6 +50,15 @@ Sesudah menjalankan tahap 1–4, buka [05a_digit_recognition.ipynb](notebooks/05
 - `data/annotations/<sampel>.json` menyimpan label visual per baris dan ID kandidat. Jika segmentasi berubah, periksa kembali urutannya. Template dibentuk di memori dari crop berlabel milik gambar lain. Gambar tanpa anotasi tetap bisa diprediksi.
 - `data/recognized/<sampel>/<baris>/digits.json` mempertahankan kotak, ID titik oktaf, dan beam dari tahap 4. `value: null` dan `needs_review: true` meminta pemeriksaan manual. `"0"` adalah nilai sah.
 - `data/debug/recognition/digits/` berisi crop dan overlay. `data/debug/recognition/evaluation/` berisi `digits.png` (acuan / hasil), matriks kebingungan tiap metode, dan `metrics.json` dengan rincian per kelas serta per gambar.
+
+## Menjalankan tahap 5B — pengenalan lirik
+
+Setelah tahap 1–2, buka [05b_lyric_recognition.ipynb](notebooks/05b_lyric_recognition.ipynb), pilih kernel **Python (notation OCR)** dari tahap 5A, lalu **Run All**. Gunakan model `en_PP-OCRv5_mobile_rec` yang sama. Tidak perlu menjalankan pengenalan angka untuk membaca lirik.
+
+- `data/recognized/<sampel>/lyrics_XX/lyrics.json` berisi teks pilihan, prediksi mentah, alasan pemeriksaan dan token dari kiri ke kanan. `center_x` lokal; gunakan `bbox_original` untuk membandingkan posisi dengan not. `line_id: null` berarti baris belum berpasangan.
+- `data/debug/recognition/lyrics/<sampel>/lyrics_XX/overlay.png`: biru untuk segmen huruf, jingga tanda hubung, ungu tanda baca. Periksa judul merah dan `review_reasons`. Skor OCR berlaku untuk crop, bukan setiap huruf.
+- `data/annotations/lyrics.json` berisi teks dan perkiraan pusat X lokal segmen huruf pada 17 baris acuan. Jika crop atau skala berubah, periksa ulang koordinatnya. Gambar tanpa label tetap diproses.
+- `data/debug/recognition/evaluation/lyrics_metrics.json` membandingkan CER baris dan kelompok serta mencatat kesalahan segmen, tanda baca, jumlah tanda hubung, dan kecocokan posisi. Sembilan sampel ini untuk regresi, bukan uji independen.
 
 ## Keputusan utama
 
@@ -221,7 +230,7 @@ notation_detection/
 │   ├── segmented/       # Potongan baris dan layout.json per gambar
 │   ├── detected/        # Garis, titik, kandidat angka, mask, dan salinan per baris notasi
 │   ├── annotations/     # Label visual per gambar untuk template dan evaluasi
-│   ├── recognized/      # Prediksi angka per baris notasi
+│   ├── recognized/      # Prediksi angka dan lirik per baris
 │   ├── debug/           # Overlay deteksi dan hubungan simbol
 │   └── output/          # Hasil ekspor
 ├── src/notation_detection/
