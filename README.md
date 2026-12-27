@@ -39,9 +39,9 @@ Di `data/detected/<sampel>/<baris>/`, `dots.json` memuat kandidat angka (`value`
 
 - Gunakan OpenCV untuk bentuk dan tata letak, PaddleOCR untuk membaca angka dan lirik, lalu analisis hubungan antarelemen berdasarkan koordinat. Pengenalan simbol musik (OMR) membutuhkan konteks yang tidak diberikan OCR teks saja.
 - Simpan hasil sebagai struktur data terlebih dahulu. Jangan langsung menyusun string Parnumation: setelah posisi dan hubungan simbol hilang, sulit membetulkan durasi atau menyelaraskan lirik.
-- Mulai eksperimen di Jupyter Notebook dengan kelima sampel. Pindahkan algoritma yang stabil ke `src/notation_detection/`. Tunda integrasi Flask/Django dan pelatihan model sampai hasil pendekatan awal bisa dievaluasi.
+- Gunakan notebook untuk eksperimen dan regresi pada sembilan sampel. Pindahkan algoritma yang stabil ke `src/notation_detection/`. Tunda integrasi Flask/Django dan pelatihan model sampai hasil pendekatan awal bisa dievaluasi.
 
-## Lima sampel acuan
+## Sembilan sampel acuan
 
 Nomor mengikuti urutan analisis awal. Semua gambar berasal dari tangkapan layar 2026-12-27. Waktu di setiap judul merujuk ke nama file asli `Screenshot 2026-12-27 at HH.MM.SS.png`.
 
@@ -74,6 +74,30 @@ Angka ramping dan beberapa lengkungan, termasuk satu yang melewati garis birama.
 ![Kelompok triplet dengan angka penanda di atas garis](data/sample/sampel5.png)
 
 Triplet dan ketukan biasa bercampur dalam satu baris. Ada titik oktaf bawah dan dua pasangan baris not–lirik. Bedakan `3` kecil di atas garis kelompok dari not `3` di baris utama berdasarkan tinggi, posisi vertikal, dan bentuk di sekitarnya.
+
+### Sampel 6 — Slur dekat lirik dan angka 0 (13.21.13)
+
+![Notasi dengan tanda istirahat dan slur lintas birama](data/sample/sampel6.png)
+
+Dua pasangan baris. Slur kedua bersentuhan dengan rentang Y lirik tanpa baris putih di antaranya. Periksa juga titik di atas angka `1`. Bagian slur pertama masih terputus pada mask Otsu; gunakan grayscale sebagai pembanding saat mendeteksi lengkungan.
+
+### Sampel 7 — Batang tipis dan tanda tambahan (13.22.18)
+
+![Angka ramping, garis bertingkat, dan tanda mirip apostrof](data/sample/sampel7.png)
+
+Bedakan angka `1` dari garis birama tipis. Tanda mirip apostrof sebelum birama di baris kedua dipertahankan sebagai `breath_mark_candidate` (ungu), bukan titik musik. Maknanya belum dikonfirmasi.
+
+### Sampel 8 — Garis bertingkat yang menyatu (13.25.03)
+
+![Kelompok ketukan bertingkat, titik oktaf atas, dan angka 0](data/sample/sampel8.png)
+
+Periksa bahwa tingkat kedua di atas tiga angka `6` hanya mencakup dua angka terakhir. Empat angka `1` di awal baris kedua memiliki titik oktaf atas. Tanda mirip apostrof di baris pertama juga dipertahankan.
+
+### Sampel 9 — Lirik pendek dan angka 0 di bawah garis (13.26.38)
+
+![Dua baris dengan lirik terakhir mi.](data/sample/sampel9.png)
+
+Pada evaluasi terpisah pertama, titik huruf `i` dalam `mi.` memicu label notasi. Setelah perbaikan, gambar ini menjadi kasus regresi, bukan lagi data uji independen. Angka `0` perlu dipertahankan sebagai kandidat digit hingga OCR membaca nilainya.
 
 ## Alur pemrosesan
 
@@ -198,12 +222,12 @@ notation_detection/
 └── requirements.txt
 ```
 
-Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/`, `data/val/`, dan `data/test/`. Jangan gunakan lima gambar eksperimen ini sebagai satu-satunya ukuran akurasi pada gambar baru.
+Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/`, `data/val/`, dan `data/test/`. Gunakan gambar baru di luar sembilan sampel regresi untuk mengukur generalisasi.
 
 ## Urutan pengerjaan
 
-1. **Preprocessing dan visualisasi.** Mulai dari `sampel1.png`. Tampilkan gambar asli, hasil biner, mask, dan overlay kotak berwarna per jenis elemen. Bandingkan hasil setiap perubahan pada kelima sampel.
-2. **Segmentasi baris.** Periksa jumlah pasangan not–lirik untuk sampel 1–5: masing-masing 2, 1, 3, 1, dan 2. Pastikan baris pendek tetap ditemukan.
+1. **Preprocessing dan visualisasi.** Mulai dari `sampel1.png`. Tampilkan gambar asli, hasil biner, mask, dan overlay kotak berwarna per jenis elemen. Bandingkan perubahan pada seluruh sampel.
+2. **Segmentasi baris.** Target pasangan not–lirik sampel 1–9 berturut-turut: 2, 1, 3, 1, 2, 2, 2, 2, 2. Pastikan baris pendek tetap ditemukan.
 3. **Garis ketukan dan birama.** Periksa cakupan tiap tingkat garis pada sampel 2 serta garis tipis pada sampel 3.
 4. **Titik.** Bedakan oktaf atas, oktaf bawah, durasi, tanda baca, dan noise.
 5. **OCR angka dan lirik.** Tandai kesalahan pengenalan dan kesalahan segmentasi secara terpisah. Cek khusus digit rapat dan tanda hubung.

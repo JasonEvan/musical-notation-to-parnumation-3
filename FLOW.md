@@ -65,7 +65,8 @@ Tujuannya memisahkan baris pada sumbu Y tanpa mengubah posisi X. Setiap potongan
 flowchart TD
     A[Mask biner] --> B[Hitung piksel tinta per Y]
     A --> C[Ukur komponen terhubung]
-    B --> D[Temukan pita tinta dan sela kosong]
+    B --> D[Periksa cakupan tinta]
+    C --> D
     C --> E[Estimasi tinggi karakter dan bentuk objek]
     D --> F[Pilih pita utama]
     E --> F
@@ -78,7 +79,7 @@ flowchart TD
     K --> L
 ```
 
-1. **Proyeksi horizontal** menghitung jumlah piksel putih per Y. Rentang tinta yang dipisahkan baris kosong menjadi kandidat pita.
+1. **Proyeksi horizontal** menghitung jumlah piksel putih per Y untuk visualisasi dan pemeriksaan cakupan. Kelompokkan kotak komponen dengan rentang Y yang bertumpang tindih. Pita dapat dipisahkan meskipun tidak ada baris putih di antaranya.
 2. **Komponen terhubung** memberi posisi dan ukuran objek. Median tinggi objek menyerupai huruf atau angka menjadi skala acuan. Pita yang didominasi lengkungan triplet tidak langsung dianggap baris angka.
 3. **Penggabungan pita** mempertimbangkan jarak dan bentuk. Garis ketukan tipis cenderung milik angka di bawahnya. Lengkungan seperti slur cenderung milik angka di atasnya, meskipun lebih dekat ke lirik.
 4. **Klasifikasi** memakai garis atas, batang vertikal, jarak antarkomponen, dan titik. Huruf ramping serta tanda hubung ikut dihitung supaya jarak antarsuku kata tidak tampak terlalu lebar. `notation_score` adalah skor aturan, bukan probabilitas.
@@ -86,7 +87,7 @@ flowchart TD
 
 **Keluaran di `data/segmented/<sampel>/`:** `notation_01.png`, `lyrics_01.png`, dan seterusnya. Gunakan `layout.json` untuk mengetahui pasangan dan koordinat, bukan kesamaan nomor file.
 
-**Periksa:** `data/debug/*_projection.png`, `*_components.png`, dan `*_layout.png`. Setiap piksel tinta harus masuk tepat satu potongan. Cek juga pengelompokannya: baris pendek sampel 3, slur sampel 4, dan triplet sampel 5. Bila dua baris bertumpuk tanpa sela kosong, proyeksi ini belum dapat memisahkannya dengan andal.
+**Periksa:** `data/debug/*_projection.png`, `*_components.png`, dan `*_layout.png`. Setiap piksel tinta harus masuk tepat satu potongan. Uji slur tipis lewat kepadatan kotak dan periksa bentuk pita atas: titik huruf bukan garis ketukan. Jika rentang Y komponen kedua baris benar-benar bertumpuk, pemisahan masih dapat gagal.
 
 ## Step 3 — Mendeteksi garis ketukan dan birama
 
@@ -118,6 +119,7 @@ flowchart TD
 - Ukuran kernel mengikuti tinggi angka. Notebook membandingkan jumlah piksel kandidat pada faktor 0,35, 0,5, dan 0,75; deteksi menggunakan faktor 0,5.
 - Bentuk dan posisi menyaring bagian datar angka serta slur. Jika garis menyentuh angka penanda triplet, hanya bagian horizontal yang memenuhi kriteria yang dipakai.
 - Fragmen sejajar yang dipisahkan celah kecil digabungkan. Sisa tinta di sela fragmen diambil hanya pada Y yang memiliki bukti garis.
+- Jika dua tingkat menyatu, cari penyusutan lebar tinta yang bertahan beberapa baris. Abaikan tonjolan kecil induk ketika menentukan rentang X anak. Metode ini memerlukan perbedaan lebar yang terlihat.
 - Garis diproses dari atas ke bawah. Tumpang tindih X dan jarak vertikal menentukan `level`, `group_id`, dan `parent_id`. Garis kedua dapat lebih pendek daripada induknya.
 
 ### Garis vertikal — barline
@@ -172,6 +174,7 @@ flowchart TD
 | `octave_up` / `octave_down` | Posisinya di atas atau bawah dan sejajar dengan angka. `digit_id` mengarah ke induk; `octave_dot_ids` menyimpan hubungan balik. |
 | `duration` | Berada dekat bagian bawah badan angka dan tidak sejajar sebagai oktaf. `previous_digit_id` menunjuk angka di kiri dalam birama yang sama, atau `null` jika belum ada. |
 | `noise` / `unknown` | Tidak masuk mask penghapusan. Kandidat dan pikselnya tetap tersedia untuk ditinjau. |
+| `breath_mark_candidate` | Tanda ramping mirip apostrof di dekat birama. Ditandai ungu pada overlay dan tidak dihapus; ini belum konfirmasi makna musikal. |
 
 Pada `5 . . 6`, kedua titik durasi tetap objek terpisah dan merujuk ke `5`, bukan ke angka yang paling dekat. `beam_ids` berisi semua garis yang menaungi pusat X kandidat. `attached` dan `split_y` membantu memeriksa pemisahan. Kandidat terlalu lebar diberi `is_group`; ini belum membuktikan berapa angka yang menyatu.
 
@@ -202,7 +205,13 @@ Contoh: baris pertama sampel 5 dimulai pada Y = 1 di mask. Dengan skala 1 dan cr
 
 ID simbol berlaku **di dalam satu baris**. Untuk menggabungkan data, cocokkan gambar dan `line_id` dahulu, lalu cocokkan ID simbol. Gunakan daftar `lines` pada `layout.json` untuk menemukan lirik yang benar.
 
-## Hasil pemeriksaan pada lima sampel
+## Regresi awal dan evaluasi sampel baru
+
+Pada sampel 6–8, perbandingan sebelum perbaikan memakai Otsu dan adaptive Gaussian pada skala 1× dan 2×. Tidak ada konfigurasi yang menyelesaikan seluruh masalah. Semua konfigurasi gagal memisahkan baris kedua sampel 6 dengan benar. Adaptive membantu segmentasi sampel 7 tetapi kehilangan garis tipis. Pertahankan Otsu 1× untuk menjaga koordinat dan memperbaiki pemisahan berdasarkan bentuk, bukan aturan per nama file.
+
+Sampel 9 tidak dipakai saat menyetel algoritma pada sampel 6–8. Pada pengujian pertama `mi.` salah dibaca sebagai baris notasi sehingga tahap 3 berhenti. Setelah memperbaiki aturan pita atas, hasilnya dihitung sebagai regresi. Gunakan gambar baru untuk uji independen berikutnya.
+
+### Acuan awal sampel 1–5
 
 | Tahap | Hasil eksperimen |
 |---|---|
@@ -212,6 +221,17 @@ ID simbol berlaku **di dalam satu baris**. Untuk menggabungkan data, cocokkan ga
 | 4 | 110 kandidat angka, 7 titik oktaf atas, 8 oktaf bawah, 23 durasi, dan 1 kandidat noise. Dari 38 titik musik, 8 menempel pada angka. |
 
 Dua pemeriksaan untuk setiap baris biner: `without_lines OR combined_mask` harus merekonstruksi potongan notasi, dan `without_dots OR dot_mask` harus merekonstruksi `without_lines`. Ini memeriksa apakah piksel dapat dipulihkan, bukan apakah setiap klasifikasi benar. Jumlah di atas adalah acuan regresi untuk lima gambar, bukan ukuran akurasi pada partitur baru.
+
+### Acuan regresi setelah perluasan
+
+| Sampel | Pasangan | Kandidat angka | Beam utama / tambahan | Oktaf atas / bawah | Titik durasi |
+|---|---:|---:|---:|---:|---:|
+| 1–5 | 9 | 110 | 41 / 4 | 7 / 8 | 23 |
+| 6–8 | 6 | 85 | 23 / 5 | 10 / 0 | 17 |
+| 9 | 2 | 19 | 7 / 0 | 0 / 2 | 3 |
+| Total | 17 | 214 | 71 / 9 | 17 / 10 | 43 |
+
+Dua kandidat tanda napas dan satu bintik noise tidak termasuk 70 titik musik. Jumlah kandidat angka belum mengukur akurasi OCR. Untuk tahap berikutnya, periksa angka `0` di sampel 6, 8, dan 9, termasuk `0` di bawah beam pada baris terakhir sampel 9.
 
 ## Rencana berikutnya — belum diimplementasikan
 
