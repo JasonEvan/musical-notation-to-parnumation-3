@@ -23,6 +23,7 @@ htmlcov/
 
 # Data lokal dan hasil pemrosesan; data/sample/ tetap masuk Git
 /data/processed/
+/data/segmented/
 /data/debug/
 /data/output/
 /data/train/

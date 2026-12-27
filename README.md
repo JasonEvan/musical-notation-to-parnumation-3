@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 1, eksperimen preprocessing. Segmentasi, OCR, dan encoder belum diimplementasikan. Arti kode Parnumation untuk setiap simbol masih perlu diverifikasi dengan font dan contoh pasangan gambar–teks yang benar.
+**Status:** tahap 2, eksperimen segmentasi baris. OCR dan encoder belum diimplementasikan. Arti kode Parnumation untuk setiap simbol masih perlu diverifikasi dengan font dan contoh pasangan gambar–teks yang benar.
 
 ## Menjalankan tahap 1
 
@@ -14,6 +14,12 @@ jupyter lab notebooks/01_preprocessing.ipynb
 ```
 
 Pilih kernel dari `.venv` lalu **Run All**. [Notebook preprocessing](notebooks/01_preprocessing.ipynb) membandingkan Otsu dan adaptive Gaussian pada semua `data/sample/sampel*.png`. Periksa panel di `data/debug/` sebelum memilih metode per gambar. Mask akhir di `data/processed/` memakai tinta putih pada latar hitam. Kedua folder hasil diabaikan Git.
+
+## Menjalankan tahap 2
+
+Setelah tahap 1, buka [notebook segmentasi](notebooks/02_layout_segmentation.ipynb) dengan kernel yang sama dan pilih **Run All**. Periksa `data/debug/*_layout.png` (biru untuk notasi, jingga untuk lirik), `*_projection.png` dan `*_components.png`.
+
+Setiap folder `data/segmented/<nama sampel>/` berisi potongan biner selebar gambar dan `layout.json`. Ikuti `lines` untuk memasangkan notasi dengan nol atau lebih baris lirik. `unpaired_lyrics` berisi lirik sebelum notasi pertama. `bbox` memakai koordinat mask, sedangkan `bbox_original` memakai koordinat gambar asli. `notation_score` positif menandakan notasi, bukan probabilitas. Periksa hasil secara visual, terutama jika tidak ada sela kosong antarbaris.
 
 ## Keputusan utama
 
@@ -158,6 +164,7 @@ notation_detection/
 ├── data/
 │   ├── sample/          # Gambar asli untuk eksperimen
 │   ├── processed/       # Gambar hasil preprocessing dan mask
+│   ├── segmented/       # Potongan baris dan layout.json per gambar
 │   ├── debug/           # Overlay deteksi dan hubungan simbol
 │   └── output/          # Hasil ekspor
 ├── src/notation_detection/
