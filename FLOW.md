@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–8D sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Analisis font 8A berjalan mandiri dengan `.venv`. Tahap 8B–8D memakai kernel yang sama dan memerlukan 7C serta 8A. Tahap 9 masih berupa rencana.
+**Tahap 1–9A sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Analisis font 8A berjalan mandiri dengan `.venv`. Tahap 8B–9A memakai kernel yang sama. Validasi visual PowerPoint (9B) masih berupa rencana.
 
 Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, **Python (notation OCR)** untuk 7B, lalu `.venv` untuk 7C. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -39,7 +39,11 @@ flowchart TD
     R --> V8
     A8 --> V8
     Original[Gambar asli] --> V8
-    V8 -.-> J[9. Ekspor dan validasi PPTX]
+    L8 --> J[9A. Ekspor PPTX]
+    A8 --> J
+    V8 --> Audit9[Ringkasan audit]
+    J --> Audit9
+    J -.-> V9[9B. Validasi visual di PowerPoint]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -64,6 +68,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 8B | Pengurutan spasial, pemetaan karakter dan pelapisan rentang | Apakah setiap simbol berada di slot dan kelompok yang benar? |
 | 8C | Interpolasi jangkar, batas jarak dan pemenggalan dengan dynamic programming | Apakah teks muat di slide tanpa memutus kelompok atau menggeser pasangan? |
 | 8D | Pencocokan ID, perbandingan mask dan profil proyeksi | Apakah tinta pratinjau utuh dan bentuknya sesuai dengan sumber? |
+| 9A | Penempatan absolut DrawingML dan audit round-trip | Apakah teks, font dan koordinat tetap utuh setelah PPTX disimpan? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -906,6 +911,37 @@ flowchart TD
 
 **Batas.** Perubahan jenis huruf, ketebalan, crop yang menyentuh tetangga dan simbol kecil bisa menurunkan skor. Normalisasi menghilangkan rasio aspek sehingga skor tinggi tidak membuktikan durasi atau lebar beam sudah benar. Uji proyeksi bukan uji konektivitas diagonal. Benturan diuji dari lapisan layout, bukan klasifikasi tinta asing. Acuan 7C bisa keliru; simbol yang luput sejak deteksi tidak dapat ditemukan lewat pencocokan ID. Ini bukan uji akurasi independen atau hasil PowerPoint.
 
+## Step 9A — Ekspor PowerPoint
+
+[Notebook](notebooks/09a_pptx_export.ipynb) · [Modul](src/notation_detection/pptx_export.py) · [Dependensi](requirements-pptx.txt)
+
+```mermaid
+flowchart TD
+    L[8C. layout.json] --> N[Urutkan sampel dan halaman]
+    N --> B[Buat kotak teks not dan lirik]
+    M[8A. font_metrics.json] --> B
+    B --> P[PPTX per sampel dan gabungan]
+    P --> A[Baca ulang paket dan slide]
+    L --> A
+    A --> R[export_metrics.json]
+    V[8D. Laporan visual jika tersedia] --> R
+```
+
+| Metode | Implementasi | Tujuan dan alasan |
+|---|---|---|
+| Pengurutan alami dan pemetaan halaman | `sample_order`, `export_pptx` | Urutkan bagian angka sebagai bilangan. Setiap halaman 8C menjadi satu slide kosong 16:9, tanpa menggabungkan baris atau mengubah spasi. |
+| Kotak teks native DrawingML | `_boxes`, `_add_text`, `python-pptx` 1.0.2 | Satu run per fragmen not menjaga urutan prefiks, Unicode dan spasi. Satu kotak per token lirik menjaga posisi absolut tanpa bergantung pada spasi Arial. |
+| Transformasi baseline ke bingkai | `_add_text`, `Pt` | Gunakan metrik vertikal 8A karena posisi PowerPoint merujuk sudut kiri atas bingkai. Hindari auto-fit, pembungkusan dan margin bawaan. |
+| Audit round-trip OPC dan DrawingML | `audit_pptx`, `ZipFile.testzip`, `Presentation` | Buka ulang berkas aktual; periksa integritas ZIP, ketiadaan media dan font tersemat, jumlah slide, teks, jenis kotak, font, ukuran, batas dan posisi terhadap JSON 8C. |
+
+**Geometri.** Semua ukuran layout dalam pt. `1 pt = 12.700 EMU`. Dengan `k = 48 / units_per_em`, `top = baseline − ascent_units × k`, `height = (ascent_units − descent_units) × k`. Posisi `x` mengikuti 8C. Lebar bingkai = `width + 16 pt`: Quick Look dapat memecah teks jika lebarnya persis sama dengan advance meskipun pembungkusan dimatikan. Cadangan kanan ini lebih kecil dari margin slide 28 pt dan tidak menggeser teks rata kiri. Bingkai transparan dapat beririsan; batas tinta tetap mengikuti teks. Spasi baris tetap setinggi bingkai, margin dan jarak paragraf nol, rata kiri atas. Latar putih, teks RGB (23, 32, 42). Posisi dan dimensi bingkai diperiksa dengan toleransi satu EMU. Font, ukuran dan dimensi slide harus konsisten dalam satu presentasi.
+
+**Keluaran.** `data/output/<sampel>/<sampel>.pptx` dan `data/output/notation.pptx`. Nama slide memuat sampel dan nomor halaman lokal. Nama kotak memuat baris sumber `L`, urutan fragmen di slide `R`, lalu `Not` atau nomor bait `B` dan ID token. `data/debug/parnumation/pptx/export_metrics.json` menyimpan `samples` dan `combined`, jalur relatif serta `counts` untuk `slides`, `notation`, `lyrics`. `layout_review` dan `validation_8d` per sampel mempertahankan peringatan tanpa menghapus konten; `null` berarti laporan 8D tidak tersedia.
+
+**Regresi.** Sembilan presentasi per sampel dan satu gabungan. Gabungan memuat 17 slide dengan 30 kotak not dan 316 kotak lirik, semuanya teks native. Pemeriksaan round-trip mencakup spasi akhir, karakter Unicode, perubahan isi run, dan penolakan dimensi atau metrik yang tidak sesuai.
+
+**Batas.** Teks tetap dapat diedit, bukan raster. Sediakan kedua font di komputer tujuan karena tidak ada embedding. Perubahan teks di PowerPoint tidak menjalankan ulang pengaturan jarak 8C. Audit koordinat bingkai tidak membuktikan baseline tinta, kerning, substitusi font atau sambungan garis di renderer PowerPoint.
+
 ## Rencana berikutnya — belum diimplementasikan
 
-- **9A–9B:** buat PPTX dengan teks yang dapat diedit lalu validasi posisi, font dan pemenggalan di PowerPoint.
+- **9B:** bandingkan render PowerPoint dengan pratinjau 8C, periksa baseline, jarak lirik, pemenggalan dan kontinuitas simbol.

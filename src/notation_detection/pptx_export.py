@@ -1,0 +1,72 @@
+"""Export Step 8C point coordinates as editable PowerPoint text boxes."""
+
+from pathlib import Path
+
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
+from pptx.util import Pt
+
+# Quick Look can wrap a text box at its exact design advance despite wrap=none.
+# Leave room on the right only; left alignment keeps the original anchor.
+RIGHT_ALLOWANCE = 16
+
+def _boxes(page):
+    for index, row in enumerate(page['rows'], 1):
+        prefix = f"L{row['line_id']} R{index}"
+        yield prefix + ' Not', 'notation', row['code'], row['x'], row['baseline'], row['width']
+        for verse_no, verse in enumerate(row['lyrics'], 1):
+            for item in verse['runs']:
+                name = f"{prefix} B{verse_no} {item['id']}"
+                yield name, 'lyrics', item['text'], item['x'], verse['baseline'], item['width']
+
+
+def _add_text(slide, name, text, x, baseline, width, font, size):
+    # PowerPoint positions the frame, not the baseline. Use the same design
+    # metrics as Step 8A, not the pixel dimensions of the preview.
+    factor = size / font['units_per_em']
+    top = baseline - font['ascent_units'] * factor
+    height = (font['ascent_units'] - font['descent_units']) * factor
+    box = slide.shapes.add_textbox(Pt(x), Pt(top), Pt(width + RIGHT_ALLOWANCE), Pt(height))
+    box.name = name
+    frame = box.text_frame
+    frame.auto_size = MSO_AUTO_SIZE.NONE
+    frame.word_wrap = False
+    frame.vertical_anchor = MSO_ANCHOR.TOP
+    frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
+    paragraph = frame.paragraphs[0]
+    paragraph.alignment = PP_ALIGN.LEFT
+    paragraph.space_before = paragraph.space_after = Pt(0)
+    paragraph.line_spacing = Pt(height)
+    run = paragraph.add_run()
+    run.text = text
+    for style in (paragraph.font, run.font):
+        style.name = font['name']
+        style.size = Pt(size)
+        style.bold = style.italic = False
+        style.color.rgb = RGBColor(23, 32, 42)
+
+def export_pptx(layouts, metrics, destination):
+    """Write the supplied layouts in order, with a fresh slide for each page."""
+    deck = Presentation()
+    first = layouts[0]
+    deck.slide_width, deck.slide_height = Pt(first['width']), Pt(first['height'])
+    fonts = metrics['fonts']
+    names = {role: font['name'] for role, font in fonts.items()}
+    blank = deck.slide_layouts.get_by_name('Blank')
+    for layout in layouts:
+        if layout['size_pt'] != metrics['size_pt'] or layout['fonts'] != names:
+            raise ValueError(f"Font metrics do not match {layout['image']}")
+        if (layout['width'], layout['height']) != (first['width'], first['height']):
+            raise ValueError('All pages in one PPTX must share the same dimensions')
+        for number, page in enumerate(layout['slides'], 1):
+            slide = deck.slides.add_slide(blank)
+            slide.name = f"{Path(layout['image']).stem} - {number}"
+            fill = slide.background.fill
+            fill.solid()
+            fill.fore_color.rgb = RGBColor(255, 255, 255)
+            for name, role, text, x, baseline, width in _boxes(page):
+                _add_text(slide, name, text, x, baseline, width, fonts[role], layout['size_pt'])
+    if not deck.slides:
+        raise ValueError('No slides to export')
+    deck.save(destination)

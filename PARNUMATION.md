@@ -54,7 +54,9 @@ Gunakan `slides[].rows[].code` dari `layout.json` untuk tiap fragmen. Kode ini s
 
 [Validasi render](FLOW.md#step-8d--validasi-render) memisahkan titik oktaf dari angka serta tingkat beam berdasarkan baris tinta pada glyph Parnumation 3. Potongan satu simbol boleh saling menimpa, misalnya prefiks `j` yang berurutan pada satu beam. Tumpang tindih antara pemilik berbeda ditandai `collision`. Periksa `stroke_gap` untuk garis terputus dan `shape_difference` untuk perbedaan bentuk terhadap crop asli. Garis utuh tidak menghapus status review pada beam satu anggota atau pengapit triol yang diperpanjang.
 
-## Implikasi untuk PPTX
+## Penyuntingan PPTX 9A
+
+[Ekspor 9A](FLOW.md#step-9a--ekspor-powerpoint) menyimpan satu fragmen not dalam satu kotak teks agar prefiks tetap bersama digit. Pada Selection Pane, pilih kotak berakhiran `Not` dan edit sebagai Parnumation 3 ukuran 48 pt. Lirik berada di kotak Arial 48 pt per token. Hindari kapitalisasi otomatis dan perubahan spasi. Bila lebar teks berubah, posisi kotak lain tidak ikut bergeser. Simpan salinan agar hasil penyuntingan tidak tertimpa ekspor ulang.
 
 Pada 48 pt, langkah digit dan spasi Parnumation adalah 1229 × 48 / 2048 = 28,8046875 pt. Lebar tinta `j` sendiri sekitar 46,57 pt tetapi langkahnya nol. Di Arial, spasi 13,34 pt, `i` 10,66 pt dan `m` 39,98 pt. Jadi jangan menyalin jumlah spasi not ke lirik. Gunakan pusat slot untuk not, lalu ukur lebar segmen lirik sebelum memosisikannya. Sisakan ruang di atas dan bawah baseline untuk tinta yang melampaui metrik baris, terutama triol dan lengkungan.
 

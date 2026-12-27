@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 8D, validasi pratinjau slide 16:9 terhadap gambar sumber. Not memakai Parnumation 3, lirik Arial, keduanya 48 pt. Ekspor PowerPoint yang dapat diedit belum diimplementasikan.
+**Status:** tahap 9A, ekspor PowerPoint 16:9 dengan teks not Parnumation 3 dan lirik Arial yang dapat diedit, keduanya 48 pt. Validasi visual di PowerPoint (9B) belum dilakukan.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -128,6 +128,20 @@ Jalankan [08d_render_validation.ipynb](notebooks/08d_render_validation.ipynb) se
 - `slide_NN_comparison.png` memasangkan crop asli di kiri dan hasil render di kanan. Periksa baris dan ID yang ditandai sebelum mengubah aturan. Skor bentuk rendah tidak membuktikan OCR salah.
 - `report.json` per sampel menyimpan lokasi, skor, alasan dan daftar simbol tanpa pasangan. `data/debug/parnumation/validation/metrics.json` merangkum seluruh sampel. Peringatan 7C–8C tetap berlaku. Lihat [metode 8D](FLOW.md#step-8d--validasi-render).
 
+## Menjalankan tahap 9A — ekspor PowerPoint
+
+Instal dependensi di lingkungan utama:
+
+```bash
+.venv/bin/python -m pip install -r requirements-pptx.txt
+```
+
+Setelah 8C, periksa hasil 8D lalu buka [09a_pptx_export.ipynb](notebooks/09a_pptx_export.ipynb) dengan kernel `.venv` dan pilih **Run All**. Notebook memakai seluruh `data/output/*/layout.json` dan `font_metrics.json` dari 8A. Hasil ekspor sebelumnya ditimpa, jadi simpan salinan sebelum menyunting.
+
+- `data/output/notation.pptx`: semua sampel dalam urutan numerik. `data/output/<sampel>/<sampel>.pptx`: presentasi terpisah per gambar.
+- Pasang **Parnumation 3** dan **Arial reguler** pada perangkat yang membuka slide. Font tidak disematkan. Pilih kotak `Not` di Selection Pane untuk mengedit satu fragmen not. Tiap token lirik memiliki kotak tersendiri. Jangan hapus spasi di dalam kode not.
+- `data/debug/parnumation/pptx/export_metrics.json`: hasil pembacaan ulang tiap berkas dan ringkasan peringatan 8D jika tersedia. [Metode dan batas validasi](FLOW.md#step-9a--ekspor-powerpoint).
+
 ## Keputusan utama
 
 - Gunakan OpenCV untuk bentuk dan tata letak, PaddleOCR untuk membaca angka dan lirik, lalu analisis hubungan antarelemen berdasarkan koordinat. Pengenalan simbol musik (OMR) membutuhkan konteks yang tidak diberikan OCR teks saja.
@@ -225,7 +239,11 @@ flowchart TD
     R --> V8
     A8 --> V8
     Original[Gambar asli] --> V8
-    V8 -.-> J[9. Ekspor dan validasi PPTX]
+    L8 --> J[9A. Ekspor PPTX]
+    A8 --> J
+    V8 --> Audit9[Ringkasan audit]
+    J --> Audit9
+    J -.-> V9[9B. Validasi visual di PowerPoint]
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -282,7 +300,7 @@ Tahap 7C menambahkan bukti slur dan kendala tie terkonfirmasi. Triplet tidak men
 
 ### 5. Encoder dan keluaran
 
-[Encoder 8B](src/notation_detection/parnumation.py) menghasilkan JSON dan TXT. Tahap 8C menambahkan JSON tata letak dan pratinjau PNG. Format lain masih berupa rencana. Cakupan simbol bukan ukuran akurasi visual; periksa hasil render dengan contoh acuan.
+[Encoder 8B](src/notation_detection/parnumation.py) menghasilkan JSON dan TXT. Tahap 8C menambahkan JSON tata letak dan pratinjau PNG. Tahap 9A menghasilkan PPTX. HTML, DOCX dan PDF masih berupa rencana.
 
 | Format | Fungsi |
 | --- | --- |
@@ -323,6 +341,7 @@ notation_detection/
 │   ├── parnumation.py   # Encoder karakter dan rentang simbol tahap 8B
 │   ├── layout.py        # Spasi dan koordinat slide tahap 8C
 │   ├── render_validation.py # Audit tinta dan bentuk tahap 8D
+│   ├── pptx_export.py   # Ekspor teks PowerPoint tahap 9A
 │   ├── analysis/        # spatial.py, notation.py
 │   ├── exporters/       # json_exporter.py, text_exporter.py, html_exporter.py
 │   ├── models/          # bounding_box.py, symbol.py, note.py, lyric.py, score.py
