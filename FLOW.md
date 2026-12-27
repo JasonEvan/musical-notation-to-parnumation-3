@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–9A sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Analisis font 8A berjalan mandiri dengan `.venv`. Tahap 8B–9A memakai kernel yang sama. Validasi visual PowerPoint (9B) masih berupa rencana.
+**Tahap 1–9B sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Analisis font 8A berjalan mandiri dengan `.venv`. Tahap 8B–9B memakai kernel yang sama. Validasi 9B membutuhkan ekspor PDF dari Microsoft PowerPoint.
 
 Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, **Python (notation OCR)** untuk 7B, lalu `.venv` untuk 7C. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -43,7 +43,10 @@ flowchart TD
     A8 --> J
     V8 --> Audit9[Ringkasan audit]
     J --> Audit9
-    J -.-> V9[9B. Validasi visual di PowerPoint]
+    J --> V9[9B. Validasi visual PowerPoint]
+    Audit9 --> V9
+    L8 --> V9
+    V8 --> V9
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -69,6 +72,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 8C | Interpolasi jangkar, batas jarak dan pemenggalan dengan dynamic programming | Apakah teks muat di slide tanpa memutus kelompok atau menggeser pasangan? |
 | 8D | Pencocokan ID, perbandingan mask dan profil proyeksi | Apakah tinta pratinjau utuh dan bentuknya sesuai dengan sumber? |
 | 9A | Penempatan absolut DrawingML dan audit round-trip | Apakah teks, font dan koordinat tetap utuh setelah PPTX disimpan? |
+| 9B | Transformasi matriks PDF, perbandingan mask toleran dan proyeksi garis | Apakah PowerPoint mempertahankan font, posisi, pemenggalan dan tinta 8C? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -942,6 +946,43 @@ flowchart TD
 
 **Batas.** Teks tetap dapat diedit, bukan raster. Sediakan kedua font di komputer tujuan karena tidak ada embedding. Perubahan teks di PowerPoint tidak menjalankan ulang pengaturan jarak 8C. Audit koordinat bingkai tidak membuktikan baseline tinta, kerning, substitusi font atau sambungan garis di renderer PowerPoint.
 
-## Rencana berikutnya — belum diimplementasikan
+## Step 9B — Validasi visual PowerPoint
 
-- **9B:** bandingkan render PowerPoint dengan pratinjau 8C, periksa baseline, jarak lirik, pemenggalan dan kontinuitas simbol.
+[Notebook](notebooks/09b_powerpoint_validation.ipynb) · [Modul](src/notation_detection/powerpoint_validation.py) · [Dependensi](requirements-pptx.txt)
+
+```mermaid
+flowchart TD
+    A[9A. notation.pptx] --> B[Salinan sementara di macOS]
+    B --> C[Microsoft PowerPoint ekspor PDF]
+    D[PDF manual dari PowerPoint] --> E[Periksa jumlah dan ukuran halaman]
+    C --> E
+    F[9A. Urutan sampel dan halaman] --> E
+    E --> G[Audit objek teks PDF]
+    H[8C. layout.json] --> G
+    E --> I[Rasterisasi PDFium 144 dpi]
+    I --> J[Bandingkan tinta dan kontinuitas]
+    K[8C. PNG acuan] --> J
+    L[8D. Kotak per simbol] --> J
+    G --> M[Temuan per halaman dan metrics.json]
+    J --> M
+```
+
+**Masukan.** Urutan sampel mengikuti `export_metrics.json` 9A, bukan urutan leksikografis folder. Pasangkan setiap halaman dengan fragmen `layout.json` 8C, PNG 8C dan `report.json` 8D. Tidak ada penghitungan ulang layout. Jumlah halaman harus identik dan ukuran setiap halaman harus cocok dalam 0,1 pt. Ukuran raster harus sama persis.
+
+| Metode | Implementasi | Tujuan dan alasan |
+|---|---|---|
+| Ekspor PDF native melalui AppleScript | `render_powerpoint`, `osascript` | PowerPoint membuka salinan bernama unik dan menyimpan sebagai PDF. Tutup berdasarkan nama salinan, bukan dokumen aktif. Jangan gunakan ulang hasil lama bila ekspor gagal. `POWERPOINT_PDF` memilih input manual secara eksplisit. |
+| Pencocokan urutan objek | `_expected`, `check_objects`, `pypdfium2` | Bandingkan satu objek per fragmen not dan token lirik berdasarkan urutan gambar 9A. Tandai objek hilang, ekstra, teks berbeda atau substitusi font. Pergantian baris bisa mengubah jumlah objek atau posisi baseline. |
+| Transformasi koordinat PDF | `check_objects` | Untuk matriks `(a,b,c,d,e,f)`, asal teks = `(e, tinggi_slide − f)` dalam pt. Ukuran efektif horizontal dan vertikal = ukuran font PDF dikali panjang vektor `(a,b)` dan `(c,d)`. Ambang selisih ukuran 0,1 pt, X dan baseline masing-masing 1 pt. |
+| Perbandingan tinta dua arah | `inspect_page`, `compare_ink`, PDFium dan OpenCV | Render PDF dengan skala 2 piksel/pt. Bandingkan pada koordinat asli tanpa registrasi global agar pergeseran tidak disembunyikan. |
+| Proyeksi koridor garis | `_gap` | Lebarkan wilayah tegak lurus arah garis, bukan memanjangkan garis. Cari kolom kosong pada beam, lengkungan dan pengapit atau baris kosong pada garis birama. |
+
+**Font dan teks.** Nama PostScript yang diharapkan ialah `Parnumation3` dan `ArialMT` setelah menghapus prefiks subset PDF. PDFium dapat menggabungkan spasi berulang atau menambahkan spasi di akhir token. Bandingkan teks berdasarkan kelompok nonspasi. U+0002 pada posisi token `-` saja dicatat sebagai `pdf_hyphen`, karena ekstraksi tanda hubung di ujung baris dapat berbeda. Keutuhan Unicode dan jumlah spasi dalam berkas PowerPoint sendiri tetap diperiksa 9A. Posisi tinta tanda hubung tetap diperiksa 9B.
+
+**Parameter raster.** Tinta = luminans < 144. Untuk mask acuan `A` dan hasil PowerPoint `B`, kehilangan = `A` di luar dilasi `B`, tambahan = `B` di luar dilasi `A`. Gunakan kernel persegi 5 × 5 (toleransi 2 piksel atau 1 pt). Tandai halaman bila lebih dari 1% tinta masing-masing sisi tidak cocok. Tandai wilayah simbol bila lebih dari 5% tinta acuan di kotak 8D hilang. Untuk garis, perluas koridor ±2 piksel, abaikan 2 piksel ujung, dan tandai `stroke_gap` jika ada posisi proyeksi acuan yang kosong pada render. Pada triol, pisahkan proyeksi pengapit kiri, angka dan pengapit kanan. Hitung bagian yang hilang seluruhnya atau lubang di antara piksel pertama dan terakhir tiap bagian. Pergeseran ujung pengapit di dekat angka tidak otomatis berarti garis putus; selisih tinta tetap dihitung.
+
+**Keluaran.** `data/debug/parnumation/pptx/validation/` memuat `notation.pdf` untuk ekspor otomatis, `<sampel>/slide_NN.png`, `<sampel>/slide_NN_diff.png` dan `metrics.json`. Warna gelap menunjukkan kecocokan dalam toleransi, merah menunjukkan kehilangan, biru menunjukkan tambahan. `summary` mencatat renderer, jumlah slide, objek per peran, deviasi maksimum, jumlah simbol, piksel dan halaman perlu review. `pages[]` memiliki `page` global, `sample`, `slide` lokal, `objects`, `ink.symbols` dan `reasons`. Setiap objek mencatat selisih bertanda `dx_pt` dan `dy_pt`; setiap simbol mencatat `line_id`, `id`, `loss` dan `gap_px`.
+
+**Regresi PowerPoint 16.87 di macOS.** Sebanyak 17 halaman, 30 objek not dan 316 objek lirik cocok dalam batas font, ukuran dan posisi. Deviasi maksimum X < 0,001 pt dan baseline 0,40 pt. Enam tanda hubung diekstrak sebagai U+0002. Dari 760 wilayah, 20 ditandai `ink_loss` pada 12 halaman (8 segmen lirik, 6 digit, 6 birama). Pada halaman 2 dan 14, kehilangan juga melebihi 1% tinta halaman. Buka `slide_NN_review.png` untuk crop berpasangan dari `review_sheet`. Inspeksi memperlihatkan perbedaan jarak huruf dan letak goresan, bukan karakter hilang. Tidak ditemukan garis putus. Peringatan disimpan agar bisa ditinjau kembali.
+
+**Batas.** Ini validasi PDF dari presentasi gabungan, bukan tangkapan layar mode presentasi atau pengujian semua versi PowerPoint. Jika aplikasi memecah satu run menjadi beberapa objek PDF, periksa halaman terkait secara visual karena pasangan berikutnya dapat bergeser. Orientasi dan susunan kotak mengikuti eksportir 9A. Toleransi raster mengizinkan perbedaan antialias; kotak simbol bisa mencakup tinta tetangga. Pemeriksaan ini tidak menghapus temuan 8D terhadap gambar sumber.

@@ -54,6 +54,10 @@ Gunakan `slides[].rows[].code` dari `layout.json` untuk tiap fragmen. Kode ini s
 
 [Validasi render](FLOW.md#step-8d--validasi-render) memisahkan titik oktaf dari angka serta tingkat beam berdasarkan baris tinta pada glyph Parnumation 3. Potongan satu simbol boleh saling menimpa, misalnya prefiks `j` yang berurutan pada satu beam. Tumpang tindih antara pemilik berbeda ditandai `collision`. Periksa `stroke_gap` untuk garis terputus dan `shape_difference` untuk perbedaan bentuk terhadap crop asli. Garis utuh tidak menghapus status review pada beam satu anggota atau pengapit triol yang diperpanjang.
 
+## Validasi PowerPoint 9B
+
+[Audit 9B](FLOW.md#step-9b--validasi-visual-powerpoint) memeriksa nama PostScript `Parnumation3` dan `ArialMT` dalam PDF keluaran PowerPoint, bukan sekadar nama font yang diminta dalam PPTX. Jika muncul `font`, periksa instalasi font pada perangkat ekspor. Untuk `stroke_gap`, bandingkan PNG native dengan PNG 8C dan lokasi simbol pada laporan 8D. Gunakan PPTX asli untuk mengedit kode: ekstraksi PDF tidak mempertahankan seluruh spasi.
+
 ## Penyuntingan PPTX 9A
 
 [Ekspor 9A](FLOW.md#step-9a--ekspor-powerpoint) menyimpan satu fragmen not dalam satu kotak teks agar prefiks tetap bersama digit. Pada Selection Pane, pilih kotak berakhiran `Not` dan edit sebagai Parnumation 3 ukuran 48 pt. Lirik berada di kotak Arial 48 pt per token. Hindari kapitalisasi otomatis dan perubahan spasi. Bila lebar teks berubah, posisi kotak lain tidak ikut bergeser. Simpan salinan agar hasil penyuntingan tidak tertimpa ekspor ulang.

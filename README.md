@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 9A, ekspor PowerPoint 16:9 dengan teks not Parnumation 3 dan lirik Arial yang dapat diedit, keduanya 48 pt. Validasi visual di PowerPoint (9B) belum dilakukan.
+**Status:** tahap 9B, validasi hasil ekspor Microsoft PowerPoint terhadap pratinjau 8C. Presentasi 16:9 berisi teks not Parnumation 3 dan lirik Arial yang dapat diedit, keduanya 48 pt.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -142,6 +142,14 @@ Setelah 8C, periksa hasil 8D lalu buka [09a_pptx_export.ipynb](notebooks/09a_ppt
 - Pasang **Parnumation 3** dan **Arial reguler** pada perangkat yang membuka slide. Font tidak disematkan. Pilih kotak `Not` di Selection Pane untuk mengedit satu fragmen not. Tiap token lirik memiliki kotak tersendiri. Jangan hapus spasi di dalam kode not.
 - `data/debug/parnumation/pptx/export_metrics.json`: hasil pembacaan ulang tiap berkas dan ringkasan peringatan 8D jika tersedia. [Metode dan batas validasi](FLOW.md#step-9a--ekspor-powerpoint).
 
+## Menjalankan tahap 9B — validasi visual PowerPoint
+
+Setelah 8C, 8D dan 9A, perbarui dependensi dengan `.venv/bin/python -m pip install -r requirements-pptx.txt`. Buka [09b_powerpoint_validation.ipynb](notebooks/09b_powerpoint_validation.ipynb) di `.venv` dan pilih **Run All**. Gunakan semua hasil dari proses yang sama.
+
+- Di macOS, pasang kedua font dan Microsoft PowerPoint. Izinkan aplikasi yang menjalankan Jupyter mengontrol PowerPoint melalui **Privacy & Security → Automation** bila diminta. Notebook membuka salinan sementara `data/output/notation.pptx`, mengekspornya ke PDF dan hanya menutup salinan tersebut.
+- Alternatif tanpa otomasi: ekspor presentasi gabungan dari PowerPoint sebagai PDF slide penuh, satu slide per halaman, tanpa margin cetak. Atur `POWERPOINT_PDF` ke jalur PDF sebelum memulai kernel. Hapus variabel untuk kembali ke ekspor otomatis. Asal PDF manual tidak dapat diverifikasi.
+- Buka `data/debug/parnumation/pptx/validation/metrics.json`, periksa `summary.review_pages` lalu lihat `<sampel>/slide_NN.png` dan `slide_NN_diff.png` di folder yang sama. Merah = tinta 8C hilang, biru = tinta tambahan. Untuk temuan per simbol, `slide_NN_review.png` membandingkan crop 8C dan PowerPoint. Nomor halaman PDF bersifat global, nomor PNG lokal per sampel. Lihat [metode dan toleransi](FLOW.md#step-9b--validasi-visual-powerpoint).
+
 ## Keputusan utama
 
 - Gunakan OpenCV untuk bentuk dan tata letak, PaddleOCR untuk membaca angka dan lirik, lalu analisis hubungan antarelemen berdasarkan koordinat. Pengenalan simbol musik (OMR) membutuhkan konteks yang tidak diberikan OCR teks saja.
@@ -243,7 +251,10 @@ flowchart TD
     A8 --> J
     V8 --> Audit9[Ringkasan audit]
     J --> Audit9
-    J -.-> V9[9B. Validasi visual di PowerPoint]
+    J --> V9[9B. Validasi visual PowerPoint]
+    Audit9 --> V9
+    L8 --> V9
+    V8 --> V9
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -342,6 +353,7 @@ notation_detection/
 │   ├── layout.py        # Spasi dan koordinat slide tahap 8C
 │   ├── render_validation.py # Audit tinta dan bentuk tahap 8D
 │   ├── pptx_export.py   # Ekspor teks PowerPoint tahap 9A
+│   ├── powerpoint_validation.py # Audit PDF dan raster PowerPoint tahap 9B
 │   ├── analysis/        # spatial.py, notation.py
 │   ├── exporters/       # json_exporter.py, text_exporter.py, html_exporter.py
 │   ├── models/          # bounding_box.py, symbol.py, note.py, lyric.py, score.py
