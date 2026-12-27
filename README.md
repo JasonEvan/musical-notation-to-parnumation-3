@@ -4,6 +4,8 @@ Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang da
 
 **Status:** tahap 4, eksperimen deteksi titik dan lokasi angka. OCR dan encoder belum diimplementasikan. Arti kode Parnumation untuk setiap simbol masih perlu diverifikasi dengan font dan contoh pasangan gambar–teks yang benar.
 
+Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
+
 ## Menjalankan tahap 1
 
 Dari root proyek, gunakan virtual environment yang berisi OpenCV, NumPy, Pillow, Matplotlib, Jupyter, dan ipykernel:
