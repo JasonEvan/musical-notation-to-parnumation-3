@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 2, eksperimen segmentasi baris. OCR dan encoder belum diimplementasikan. Arti kode Parnumation untuk setiap simbol masih perlu diverifikasi dengan font dan contoh pasangan gambar–teks yang benar.
+**Status:** tahap 3, eksperimen deteksi garis ketukan dan birama. OCR dan encoder belum diimplementasikan. Arti kode Parnumation untuk setiap simbol masih perlu diverifikasi dengan font dan contoh pasangan gambar–teks yang benar.
 
 ## Menjalankan tahap 1
 
@@ -20,6 +20,12 @@ Pilih kernel dari `.venv` lalu **Run All**. [Notebook preprocessing](notebooks/0
 Setelah tahap 1, buka [notebook segmentasi](notebooks/02_layout_segmentation.ipynb) dengan kernel yang sama dan pilih **Run All**. Periksa `data/debug/*_layout.png` (biru untuk notasi, jingga untuk lirik), `*_projection.png` dan `*_components.png`.
 
 Setiap folder `data/segmented/<nama sampel>/` berisi potongan biner selebar gambar dan `layout.json`. Ikuti `lines` untuk memasangkan notasi dengan nol atau lebih baris lirik. `unpaired_lyrics` berisi lirik sebelum notasi pertama. `bbox` memakai koordinat mask, sedangkan `bbox_original` memakai koordinat gambar asli. `notation_score` positif menandakan notasi, bukan probabilitas. Periksa hasil secara visual, terutama jika tidak ada sela kosong antarbaris.
+
+## Menjalankan tahap 3
+
+Setelah segmentasi, pilih **Run All** di [notebook deteksi garis](notebooks/03_line_detection.ipynb). Bandingkan kandidat horizontal dan vertikal dengan `data/debug/line_detection/<sampel>/*_overlay.png`. Biru menunjukkan garis ketukan utama, hijau tingkat tambahan, jingga birama, merah penutup, dan ungu kandidat yang belum pasti.
+
+Di `data/detected/<sampel>/<baris>/`, `lines.json` menyimpan kelompok garis, setiap batang birama, dan koordinat lokal (`bbox`), mask tahap 1 (`bbox_processed`), serta gambar asli (`bbox_original`). `beam_mask.png` dan `barline_mask.png` hanya berisi tinta garis tervalidasi. `combined_mask.png` menggabungkan keduanya. Gunakan `without_lines.png` untuk memeriksa titik dan angka tanpa mengubah sumber. Kandidat ambigu tetap ada di gambar tersebut.
 
 ## Keputusan utama
 
@@ -165,6 +171,7 @@ notation_detection/
 │   ├── sample/          # Gambar asli untuk eksperimen
 │   ├── processed/       # Gambar hasil preprocessing dan mask
 │   ├── segmented/       # Potongan baris dan layout.json per gambar
+│   ├── detected/        # Garis, mask, dan salinan tanpa garis per baris notasi
 │   ├── debug/           # Overlay deteksi dan hubungan simbol
 │   └── output/          # Hasil ekspor
 ├── src/notation_detection/
