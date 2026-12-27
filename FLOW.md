@@ -1,8 +1,8 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–7A sudah tersedia di notebook.** Lengkungan bawah dideteksi terpisah dari penyelarasan lirik. Tahap 7B–9 masih berupa rencana.
+**Tahap 1–7B sudah tersedia di notebook.** Lengkungan bawah dan triplet dideteksi terpisah dari penyelarasan lirik. Tahap 7C–9 masih berupa rencana.
 
-Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, lalu `.venv` untuk tahap 6 dan 7A. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
+Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, lalu **Python (notation OCR)** untuk 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
 ## Peta alur
 
@@ -22,7 +22,10 @@ flowchart TD
     D -->|Birama| H
     E -->|Tinta residual dan oktaf| H
     F -->|Nilai digit| H
-    E -.-> T[7B. Triplet]
+    B -->|Grayscale| T[7B. Triplet]
+    D -->|Beam dan birama| T
+    E -->|Zona atas dan titik| T
+    F -->|Digit anggota| T
     G -.-> R[7C. Penyempurnaan alignment]
     H -.-> R
     T -.-> R
@@ -46,6 +49,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 5B | PaddleOCR, posisi karakter CTC, dan proyeksi tinta | Apakah teks serta posisi setiap segmen cocok? |
 | 6 | Monotonic Alignment dengan Dynamic Programming | Apakah urutan dan rentang not tiap segmen benar? |
 | 7A | Analisis kontur, fragment linking, regresi kuadratik dan asosiasi ujung | Adakah bukti kurva, dan digit mana yang dihubungkan? |
+| 7B | Komponen zona atas, pengelompokan geometris, OCR penanda dan asosiasi triplet | Apakah angka yang diapit benar-benar `3` dan menaungi tiga anggota beam yang sama? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -553,11 +557,94 @@ Pada sembilan sampel, 11 lengkungan terdeteksi dari 11 acuan, tanpa FP atau FN (
 
 Interpretasi menghasilkan 8 kandidat slur dan 3 kandidat tie. Empat kurva ditandai untuk ditinjau: tiga kandidat tie dan satu kurva terputus. Jumlah ini bukan skor akurasi interpretasi.
 
+## Step 7B — Deteksi triplet sederhana berpengapit
+
+[Notebook 07B](notebooks/07b_triplet_detection.ipynb) membedakan angka penanda ritme dari digit nada. **Masukan:** grayscale dan transformasi tahap 1, `layout.json`, `lines.json`, `dots.json`, `without_dots.png`, dan `digits.json`. Tahap 6 dan 7A tidak dipakai untuk memutuskan triplet. Gambar asli dipakai untuk overlay.
+
+### Metode yang digunakan pada Step 7B
+
+| Metode | Fungsi di notebook | Tujuan dan alasan pemilihan |
+|---|---|---|
+| **Upper Zone Extraction** | `components` | Batasi pencarian di atas badan angka agar not `3` biasa tidak menjadi penanda. Gunakan salinan tanpa beam karena penanda bisa menyentuh garis. |
+| **Connected Component Analysis (CCA)** | `components` → `cv2.connectedComponentsWithStats` | Pisahkan komponen tegak dan mendatar dengan ketetanggaan 8 arah agar tinta diagonal tetap utuh. |
+| **Geometric Grouping** | `bracket`, `enclosing_box` | Cari dua lengan yang melengkung turun ke luar. Bentuk dan posisi menentukan rentang, bukan jumlah not yang diharapkan. |
+| **PaddleOCR Text Recognition** | `crops`, `recognize` | Baca penanda terisolasi dengan `en_PP-OCRv5_mobile_rec`, model CPU yang sama dengan Step 5A. |
+| **Majority Voting** | `consensus` | Minta kesepakatan antarvariasi crop agar satu prediksi lemah tidak cukup untuk menetapkan triplet. |
+| **Triplet Association** | `associate`, `decide` | Bandingkan anggota rentang pengapit dengan anggota beam dan tahan kelompok yang tumpang tindih atau ritmenya kompleks. |
+| **Intersection over Union (IoU)** | `iou`, `match`, `evaluate` | Cocokkan kotak penanda secara independen dari nilai OCR dan daftar anggota agar kedua kesalahan bisa dibedakan. |
+
+### Alur deteksi dan evaluasi
+
+```mermaid
+flowchart TD
+    A[Mask tanpa garis dan titik] --> B[Komponen zona atas]
+    B --> C[Penanda tegak dan lengan mendatar]
+    C --> D{Dua lengan sesuai?}
+    D -->|Tidak| E[Simpan penanda tanpa pasangan]
+    D -->|Ya| F[Crop grayscale, biner dan normalisasi]
+    F --> G[PaddleOCR dan konsensus]
+    D -->|Ya| H[Digit dalam rentang pengapit]
+    I[Beam, birama dan titik durasi] --> H
+    G --> J{Penanda 3 dan kelompok sederhana tanpa konflik?}
+    H --> J
+    J -->|Ya| K[Triplet dengan pengali dua pertiga]
+    J -->|Tidak| L[Review tanpa pengali]
+    E --> M[JSON dan overlay]
+    K --> M
+    L --> M
+    M --> N[Evaluasi penanda dan anggota]
+    O[Anotasi visual] --> N
+```
+
+### 1. Zona atas dan pengapit
+
+`H` adalah `digit_height` tahap 4. Baca baris piksel sebelum `floor(digit_top)` dan sisakan jarak minimal `0,10H` antara bawah komponen dan atas badan digit. Kriteria memakai ukuran kotak `w × h` lokal:
+
+- **Penanda:** `0,40H ≤ h ≤ 1,10H`, `0,20 ≤ w/h ≤ 1,05` dan kepadatan tinta minimal 20%. Ukuran saja tidak membuktikan bahwa penanda bernilai `3`.
+- **Lengan:** `w ≥ 0,55H`, `w ≥ 2,5h`, `h ≤ 0,55H`. Ambil median Y tinta pada 15% kolom paling kiri dan paling kanan (minimal satu kolom). Selisih absolut minimal `0,045H`. Y bertambah ke bawah, sehingga median kiri lebih besar menandai lengan kiri dan sebaliknya.
+- **Pasangan:** celah setiap lengan ke penanda `0–0,65H`. Pusat Y lengan harus berada dalam tinggi penanda dengan toleransi `0,10H`. Beda Y atas kedua lengan maksimal `0,20H`; lengan pendek minimal separuh lebar lengan panjang. Pilih jumlah celah terkecil. Bila tidak ada pasangan, simpan `unpaired_markers` tanpa OCR atau rasio.
+
+### 2. OCR penanda dan pemungutan suara
+
+Sesuaikan grayscale ke skala mask dan potong pada posisi baris. Isolasi komponen penanda menurut label CCA. Versi grayscale mempertahankan tepi di sekitar mask yang didilasi; biner memakai tinta hitam pada putih. Beri keduanya margin putih 15% tinggi, minimal 2 px. Versi ketiga memperbesar atau memperkecil biner secara proporsional hingga sisi terpanjang 38 px pada kanvas 48 × 48.
+
+`TextRecognition` membaca tiga crop dalam satu batch di CPU, dua thread, MKL-DNN nonaktif. Simpan teks dan confidence mentah setiap varian di `marker.predictions`. Hanya satu digit `0–9` setelah pemangkasan spasi dengan skor `≥ 0,80` yang memberi suara. Dua suara sama menetapkan `marker.value`. Tanpa konsensus, nilainya `null`. Nilai selain `3` tidak dikoreksi otomatis.
+
+### 3. Asosiasi anggota dan rasio
+
+Ambil digit yang pusat X-nya berada dalam rentang `[kiri, kanan)` kotak gabungan pengapit dan penanda. Periksa kesamaan **seluruh daftar ID berurutan** dengan anggota beam tingkat 1, bukan hanya jumlahnya. Kelompok masuk `review_candidates` jika salah satu kondisi berikut terjadi:
+
+| `review_reasons` | Kondisi |
+|---|---|
+| `uncertain_marker`, `other_marker` | Tidak ada konsensus atau hasil bukan `3` |
+| `member_count`, `beam_mismatch` | Anggota bukan tiga atau tidak ada tepat satu beam utama dengan daftar anggota yang sama |
+| `uncertain_digit` | Digit perlu review, kosong, atau diduga gabungan |
+| `complex_rhythm` | Ada titik durasi dalam rentang atau salah satu anggota tidak memiliki tepat satu beam |
+| `cross_barline`, `overlap` | Pusat birama ada di dalam rentang atau digit dipakai lebih dari satu kandidat |
+
+Untuk triplet sederhana, tiga nilai dasar yang sama mengisi waktu dua nilai dasar. `durasi_per_anggota = durasi_dasar × 2/3`. Simpan `duration_multiplier` sebagai `numerator: 2`, `denominator: 3` hanya pada kelompok diterima; kandidat review mendapat `null`. Tidak ada perubahan durasi sumber, hasil OCR not atau pasangan lirik. Satu triplet tidak harus dinyanyikan dengan satu suku kata.
+
+### 4. Keluaran, evaluasi dan batasan
+
+- `data/interpreted/<sampel>/triplets.json` menyimpan daftar `triplets`, `review_candidates`, dan `unpaired_markers` per baris. ID berlaku di dalam `line_id`. Kotak kelompok meliputi penanda dan pengapit, bukan badan not. Kelompok, penanda dan lengan masing-masing memiliki `bbox`, `bbox_processed` dan `bbox_original`.
+- `data/debug/interpretation/triplets/<sampel>/` menyimpan overlay, mask zona atas yang tidak kosong, serta crop OCR. Lihat [README](README.md) untuk warna. Gunakan `data/annotations/triplets.json` hanya setelah ekspor. Kunci adalah nama sampel dan baris notasi; `digits` memakai urutan mulai 1.
+- `data/debug/interpretation/evaluation/triplets_metrics.json`: cocokkan kotak penanda asli satu lawan satu dari IoU terbesar, minimum 0,5. Untuk deteksi, hanya `triplets` yang dihitung. `precision = TP/(TP+FP)`, `recall = TP/(TP+FN)` dan `F1 = 2TP/(2TP+FP+FN)`. Prediksi pada baris negatif dihitung sebagai FP.
+- `marker_accuracy` dan `member_accuracy` membandingkan nilai OCR dan daftar digit masing-masing pada gabungan kandidat diterima dan review. `complete_accuracy` mensyaratkan kelompok diterima, nilai dan anggota tepat. Ketiganya dibagi jumlah seluruh acuan positif, termasuk yang tidak ditemukan. Penyebut nol menghasilkan `null`. `missing` dan `unscored` tidak masuk skor.
+- Acuan positif hanya ada di sampel 5 baris pertama: digit 1–3, 9–11 dan 16–18. Enam belas baris lain adalah kontrol negatif. Ini belum menguji font baru, penanda tanpa pengapit, pengapit yang menyatu dengan penanda, atau pola ritme campuran. Penanda yang tidak lolos penyaringan bentuk tidak muncul sebagai kandidat.
+
+### Acuan regresi Step 7B
+
+Pada 9 sampel (17 baris), ketiga kelompok acuan diterima tanpa review. Ketiga penanda dan ketiga daftar anggota benar. Tidak ada FP atau FN, sehingga precision, recall dan F1 masing-masing 1,00. Ketiga variasi OCR sepakat membaca `3` pada setiap kelompok. Tidak ada deteksi pada 16 baris negatif.
+
+| Kelompok pada sampel 5 baris pertama | Nomor digit | Beam utama | Pengali tiap anggota |
+|---|---|---|---|
+| `triplet_001` | 1, 2, 3 | `beam_006` | 2/3 |
+| `triplet_002` | 9, 10, 11 | `beam_005` | 2/3 |
+| `triplet_003` | 16, 17, 18 | `beam_001` | 2/3 |
+
+Nomor beam mengikuti urutan deteksi garis, bukan posisi mendatar. Gunakan `beam_ids` untuk pencocokan, bukan kesamaan nomor triplet dan beam.
+
 ## Rencana berikutnya — belum diimplementasikan
-
-### Step 7B — Triplet
-
-Bedakan angka `3` penanda triplet di zona atas dari not `3` dengan posisi, bentuk pengapit dan pengenalan angka. Kaitkan kelompok ke rentang not tanpa mengubah hasil tahap 5A.
 
 ### Step 7C — Penyempurnaan alignment
 

@@ -1,0 +1,23 @@
+{
+  "sampel1/notation_01": [],
+  "sampel1/notation_02": [],
+  "sampel2/notation_01": [],
+  "sampel3/notation_01": [],
+  "sampel3/notation_02": [],
+  "sampel3/notation_03": [],
+  "sampel4/notation_01": [],
+  "sampel5/notation_01": [
+    {"marker_bbox_original": [92, 15, 13, 27], "value": "3", "digits": [1, 2, 3]},
+    {"marker_bbox_original": [697, 9, 14, 28], "value": "3", "digits": [9, 10, 11]},
+    {"marker_bbox_original": [1202, 10, 13, 27], "value": "3", "digits": [16, 17, 18]}
+  ],
+  "sampel5/notation_02": [],
+  "sampel6/notation_01": [],
+  "sampel6/notation_02": [],
+  "sampel7/notation_01": [],
+  "sampel7/notation_02": [],
+  "sampel8/notation_01": [],
+  "sampel8/notation_02": [],
+  "sampel9/notation_01": [],
+  "sampel9/notation_02": []
+}

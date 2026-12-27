@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 7A, deteksi lengkungan di bawah not dan usulan slur/tie. Triplet, penyempurnaan alignment dan encoder Parnumation belum diimplementasikan.
+**Status:** tahap 7B, deteksi triplet sederhana berpengapit. Penyempurnaan alignment dan encoder Parnumation belum diimplementasikan.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -77,6 +77,15 @@ Buka [07a_curve_detection.ipynb](notebooks/07a_curve_detection.ipynb) dengan ker
 - `data/debug/interpretation/curves/<sampel>/overlay.png`: hijau untuk kandidat slur, ungu untuk kandidat tie, jingga untuk bentuk yang belum bisa ditafsirkan, merah untuk celah yang didukung grayscale, biru untuk birama yang dilewati. Overlay diperbesar 2×. `notation_XX_residual.png` adalah mask bawah sebelum penggabungan fragmen.
 - Periksa `needs_review` dan `review_reasons`. Nada sama termasuk oktaf hanya mendukung **dugaan** tie. Jangan menggabungkan durasi atau mengubah lirik berdasarkan dugaan ini.
 - `data/annotations/curves.json` menyimpan kotak gambar asli, nomor digit awal dan akhir mulai 1, serta penanda lengkungan putus dan lintas birama. `[]` berarti baris negatif yang sudah diperiksa; kunci yang tidak ada berarti belum berlabel. Lihat `data/debug/interpretation/evaluation/curves_metrics.json` untuk hasil dan kesalahan per baris.
+
+## Menjalankan tahap 7B — triplet
+
+Setelah tahap 1–4 dan 5A, buka [07b_triplet_detection.ipynb](notebooks/07b_triplet_detection.ipynb), pilih kernel **Python (notation OCR)** dan **Run All**. Model `en_PP-OCRv5_mobile_rec` membaca angka penanda, bukan mengulang OCR not. Tahap ini tidak mengubah `digits.json`, `curves.json` atau alignment.
+
+- `data/interpreted/<sampel>/triplets.json`: `lines[].triplets` berisi kelompok diterima. `digit_ids` dan `beam_ids` berlaku pada `line_id` yang sama. `duration_multiplier` menyimpan rasio 2/3 sebagai pembilang dan penyebut, bukan durasi absolut.
+- `review_candidates` menyimpan kelompok meragukan beserta `review_reasons` tanpa rasio. `unpaired_markers` berisi bentuk tegak yang tidak mempunyai dua lengan pengapit yang cocok; bentuk ini belum dibaca OCR.
+- `data/debug/interpretation/triplets/<sampel>/`: `overlay.png` menampilkan penanda hijau, pengapit dan anggota biru, beam ungu, serta kandidat review jingga. Periksa `*_upper.png` dan tiga potongan OCR per kandidat untuk menelusuri kesalahan.
+- `data/annotations/triplets.json` memakai kotak penanda pada gambar asli, nilai penanda, dan nomor digit mulai 1 per baris. `[]` adalah baris negatif yang diperiksa. Hasil per baris dan ringkasan tersedia di `data/debug/interpretation/evaluation/triplets_metrics.json`.
 
 ## Keputusan utama
 
@@ -159,7 +168,9 @@ flowchart TD
     F --> G
     D --> H[7A. Lengkungan bawah]
     E --> H
-    D -.-> T[7B. Triplet]
+    C --> T[7B. Triplet]
+    D --> T
+    E --> T
     G -.-> R[7C. Penyempurnaan alignment]
     H -.-> R
     T -.-> R
@@ -182,7 +193,7 @@ Tahap 1 menyimpan grayscale setelah crop serta mask biner setelah resize. Transf
 | Titik oktaf | Komponen terhubung | Cari titik di atas atau bawah angka dengan pusat X yang berdekatan. |
 | Titik durasi | Komponen terhubung | Cari titik di sisi angka, dekat bagian bawah baris angka. Jangan hitung sebagai suku kata baru. |
 | Kandidat slur/tie | Kontur, penggabungan fragmen dan regresi kuadratik | Hubungkan ujung kurva dengan not terdekat, termasuk lintas birama. Bandingkan nilai dan oktaf. |
-| Triplet (rencana) | OCR dan geometri | Cari penanda `3` di atas kelompok beserta garis atau kurungnya. |
+| Triplet | Geometri pengapit dan OCR penanda | Cocokkan tiga digit di bawah pengapit dengan anggota beam utama. |
 
 Fungsi OpenCV yang relevan: `cv2.getStructuringElement()`, `cv2.morphologyEx()`, `cv2.findContours()`, dan `cv2.connectedComponentsWithStats()`. Saring kandidat titik berdasarkan luas dan rasio lebar terhadap tinggi, lalu tentukan maknanya dari posisi. Periksa juga kemungkinan tanda baca lirik dan noise.
 
@@ -249,7 +260,7 @@ notation_detection/
 │   ├── annotations/     # Label visual per gambar untuk template dan evaluasi
 │   ├── recognized/      # Prediksi angka dan lirik per baris
 │   ├── aligned/         # Hubungan not dan lirik per gambar
-│   ├── interpreted/     # Lengkungan, rentang not dan dugaan slur/tie
+│   ├── interpreted/     # Kandidat slur/tie dan kelompok triplet
 │   ├── debug/           # Overlay deteksi dan hubungan simbol
 │   └── output/          # Hasil ekspor
 ├── src/notation_detection/
@@ -278,6 +289,6 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 4. **Titik.** Bedakan oktaf atas, oktaf bawah, durasi, tanda baca, dan noise.
 5. **OCR angka dan lirik.** Tandai kesalahan pengenalan dan kesalahan segmentasi secara terpisah. Cek khusus digit rapat dan tanda hubung.
 6. **Analisis spasial dan penyelarasan.** Gambar garis penghubung not–suku kata pada overlay. Periksa urutan dan hubungan banyak not ke satu suku kata.
-7. **Simbol kompleks.** Periksa lengkungan lintas birama pada sampel 4, 6, 8 dan celah samar sampel 6 (7A). Berikutnya, deteksi triplet pada sampel 5 (7B) lalu bandingkan penyelarasan sebelum dan sesudah informasi simbol ditambahkan (7C).
+7. **Simbol kompleks.** Periksa lengkungan lintas birama pada sampel 4, 6, 8 dan celah samar sampel 6 (7A), lalu triplet pada sampel 5 (7B). Berikutnya, bandingkan penyelarasan sebelum dan sesudah informasi simbol ditambahkan (7C).
 8. **Encoder Parnumation.** Bandingkan kode dan tampilan dengan contoh acuan yang telah diverifikasi.
 9. **Ekspor dan integrasi web.** Prioritaskan JSON, TXT, dan preview HTML. Tambahkan DOCX/PDF serta antarmuka koreksi sesuai kebutuhan.
