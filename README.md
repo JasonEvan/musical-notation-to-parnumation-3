@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 7B, deteksi triplet sederhana berpengapit. Penyempurnaan alignment dan encoder Parnumation belum diimplementasikan.
+**Status:** tahap 7C, penyelarasan lirik dengan bukti lengkungan dan integrasi triplet. Encoder Parnumation dan ekspor tampilan belum diimplementasikan.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -86,6 +86,15 @@ Setelah tahap 1–4 dan 5A, buka [07b_triplet_detection.ipynb](notebooks/07b_tri
 - `review_candidates` menyimpan kelompok meragukan beserta `review_reasons` tanpa rasio. `unpaired_markers` berisi bentuk tegak yang tidak mempunyai dua lengan pengapit yang cocok; bentuk ini belum dibaca OCR.
 - `data/debug/interpretation/triplets/<sampel>/`: `overlay.png` menampilkan penanda hijau, pengapit dan anggota biru, beam ungu, serta kandidat review jingga. Periksa `*_upper.png` dan tiga potongan OCR per kandidat untuk menelusuri kesalahan.
 - `data/annotations/triplets.json` memakai kotak penanda pada gambar asli, nilai penanda, dan nomor digit mulai 1 per baris. `[]` adalah baris negatif yang diperiksa. Hasil per baris dan ringkasan tersedia di `data/debug/interpretation/evaluation/triplets_metrics.json`.
+
+## Menjalankan tahap 7C — penyempurnaan alignment
+
+Setelah tahap 6, 7A dan 7B, buka [07c_alignment_refinement.ipynb](notebooks/07c_alignment_refinement.ipynb), kembali ke kernel `.venv` dan pilih **Run All**. Tidak ada pelatihan atau OCR ulang. Tahap 6 dan 7C memakai [solver yang sama](src/notation_detection/alignment.py). Tahap 7C hanya membaca baseline `data/aligned/`.
+
+- `data/interpreted/<sampel>/notation.json` menggabungkan digit, titik, beam, birama, kurva, triplet dan pasangan baru per bait. `changes` mencatat perubahan anggota berdasarkan `lyric_id`; `conflicts` menandai kurva yang terpecah atau tidak mendapat pasangan lengkap. `pending_curve_ids` berbeda dari peringatan pada lirik.
+- `confirmed_ties` di notebook kosong secara default. Hanya setelah memeriksa gambar, tambahkan tuple `(nama_sampel, line_id, curve_id)` ke set tersebut. Hanya `tie_candidate` yang boleh dikonfirmasi. Periksa kembali ID jika deteksi berubah. Tanpa konfirmasi, nada sama tidak memaksa lirik digabung.
+- Bandingkan `data/debug/alignment/<sampel>/overlay.png` dengan `data/debug/interpretation/refinement/<sampel>/overlay.png`. Warna pasangan mengikuti tahap 6. Kurva biru kehijauan menandakan bukti yang tidak tertunda, jingga perlu review, merah berkonflik dengan lirik. Kotak biru menunjukkan pengapit triplet diterima.
+- `data/debug/interpretation/evaluation/refinement_metrics.json` membandingkan kedua hasil dengan anotasi `alignment.json` yang sama. Periksa `margin_changes`, relasi hilang atau berlebih, serta jumlah konflik. Pengali triplet disimpan per anggota, belum diterapkan pada durasi absolut.
 
 ## Keputusan utama
 
@@ -171,9 +180,9 @@ flowchart TD
     C --> T[7B. Triplet]
     D --> T
     E --> T
-    G -.-> R[7C. Penyempurnaan alignment]
-    H -.-> R
-    T -.-> R
+    G --> R[7C. Penyempurnaan alignment]
+    H --> R
+    T --> R
     R -.-> I[8. Encoder Parnumation]
     I -.-> J[9. Pratinjau dan ekspor]
 ```
@@ -228,7 +237,7 @@ Simpan ID unik, jenis, nilai bila ada, posisi dan skor keyakinan bila tersedia. 
 
 Tahap 6 memakai **Monotonic Alignment dengan Dynamic Programming**. Setiap bait diproses dari kiri ke kanan. Satu segmen boleh berhubungan dengan beberapa not berturutan. Angka `0` memutus kelompok, sedangkan titik durasi dan garis birama tidak menerima lirik. Garis penghubung pada overlay memperlihatkan posisi yang terbaca dari gambar; `target_x` menyimpan saran posisi untuk render nanti.
 
-Tahap ini belum memakai slur atau triplet untuk mengoreksi hubungan. Pengukuran lebar karakter dengan font tujuan dan pemeriksaan benturan teks juga belum dilakukan.
+Tahap 7C menambahkan bukti slur dan kendala tie terkonfirmasi. Triplet tidak menentukan jumlah suku kata. Pengukuran lebar karakter dengan font tujuan dan pemeriksaan benturan teks belum dilakukan.
 
 ### 5. Encoder dan keluaran (rencana)
 
@@ -260,7 +269,7 @@ notation_detection/
 │   ├── annotations/     # Label visual per gambar untuk template dan evaluasi
 │   ├── recognized/      # Prediksi angka dan lirik per baris
 │   ├── aligned/         # Hubungan not dan lirik per gambar
-│   ├── interpreted/     # Kandidat slur/tie dan kelompok triplet
+│   ├── interpreted/     # Kurva, triplet dan partitur terstruktur
 │   ├── debug/           # Overlay deteksi dan hubungan simbol
 │   └── output/          # Hasil ekspor
 ├── src/notation_detection/
@@ -268,7 +277,8 @@ notation_detection/
 │   ├── segmentation/    # layout.py, projection.py
 │   ├── detection/       # beam.py, barline.py, dot.py, slur.py, tuplet.py
 │   ├── recognition/     # digit.py, lyric.py
-│   ├── analysis/        # spatial.py, notation.py, alignment.py
+│   ├── alignment.py     # Solver dan evaluasi bersama tahap 6 dan 7C
+│   ├── analysis/        # spatial.py, notation.py
 │   ├── encoding/        # parnumation.py
 │   ├── exporters/       # json_exporter.py, text_exporter.py, html_exporter.py
 │   ├── models/          # bounding_box.py, symbol.py, note.py, lyric.py, score.py
@@ -289,6 +299,6 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 4. **Titik.** Bedakan oktaf atas, oktaf bawah, durasi, tanda baca, dan noise.
 5. **OCR angka dan lirik.** Tandai kesalahan pengenalan dan kesalahan segmentasi secara terpisah. Cek khusus digit rapat dan tanda hubung.
 6. **Analisis spasial dan penyelarasan.** Gambar garis penghubung not–suku kata pada overlay. Periksa urutan dan hubungan banyak not ke satu suku kata.
-7. **Simbol kompleks.** Periksa lengkungan lintas birama pada sampel 4, 6, 8 dan celah samar sampel 6 (7A), lalu triplet pada sampel 5 (7B). Berikutnya, bandingkan penyelarasan sebelum dan sesudah informasi simbol ditambahkan (7C).
+7. **Simbol kompleks.** Periksa lengkungan lintas birama pada sampel 4, 6, 8 dan celah samar sampel 6 (7A), lalu triplet pada sampel 5 (7B). Bandingkan penyelarasan sebelum dan sesudah informasi simbol ditambahkan (7C).
 8. **Encoder Parnumation.** Bandingkan kode dan tampilan dengan contoh acuan yang telah diverifikasi.
 9. **Ekspor dan integrasi web.** Prioritaskan JSON, TXT, dan preview HTML. Tambahkan DOCX/PDF serta antarmuka koreksi sesuai kebutuhan.

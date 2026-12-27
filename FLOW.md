@@ -1,8 +1,8 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–7B sudah tersedia di notebook.** Lengkungan bawah dan triplet dideteksi terpisah dari penyelarasan lirik. Tahap 7C–9 masih berupa rencana.
+**Tahap 1–7C sudah tersedia di notebook.** Hasil tahap 6 tetap menjadi baseline. Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Tahap 8–9 masih berupa rencana.
 
-Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, lalu **Python (notation OCR)** untuk 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
+Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, **Python (notation OCR)** untuk 7B, lalu `.venv` untuk 7C. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
 ## Peta alur
 
@@ -26,9 +26,9 @@ flowchart TD
     D -->|Beam dan birama| T
     E -->|Zona atas dan titik| T
     F -->|Digit anggota| T
-    G -.-> R[7C. Penyempurnaan alignment]
-    H -.-> R
-    T -.-> R
+    G --> R[7C. Penyempurnaan alignment]
+    H --> R
+    T --> R
     R -.-> I[8. Encoder Parnumation]
     I -.-> J[9. Pratinjau dan ekspor]
 ```
@@ -50,6 +50,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 6 | Monotonic Alignment dengan Dynamic Programming | Apakah urutan dan rentang not tiap segmen benar? |
 | 7A | Analisis kontur, fragment linking, regresi kuadratik dan asosiasi ujung | Adakah bukti kurva, dan digit mana yang dihubungkan? |
 | 7B | Komponen zona atas, pengelompokan geometris, OCR penanda dan asosiasi triplet | Apakah angka yang diapit benar-benar `3` dan menaungi tiga anggota beam yang sama? |
+| 7C | Constrained Dynamic Programming dan perbandingan berpasangan | Apakah simbol mendukung hubungan lirik tanpa mengubah pasangan yang benar? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -644,11 +645,93 @@ Pada 9 sampel (17 baris), ketiga kelompok acuan diterima tanpa review. Ketiga pe
 
 Nomor beam mengikuti urutan deteksi garis, bukan posisi mendatar. Gunakan `beam_ids` untuk pencocokan, bukan kesamaan nomor triplet dan beam.
 
+## Step 7C — Penyempurnaan alignment dan integrasi simbol
+
+[Notebook 07C](notebooks/07c_alignment_refinement.ipynb) membaca `alignment.json` tahap 6, `curves.json` tahap 7A, `triplets.json` tahap 7B, `layout.json`, `lines.json` dan `dots.json`. Tujuannya menguji apakah bukti musikal mengurangi ambiguitas geometri. Hasil lama tidak ditimpa. Tahap 6 dan 7C menggunakan [modul alignment yang sama](src/notation_detection/alignment.py) untuk membentuk kandidat, mencari jalur, dan mengukur ketepatan.
+
+### Metode yang digunakan pada Step 7C
+
+| Metode | Fungsi | Alasan pemilihan |
+|---|---|---|
+| **Spatial Reasoning** | `curve_rules` | Ubah ID digit dalam satu kurva menjadi interval berurutan pada baris notasi yang sama. |
+| **Soft Constraints** | `symbol_cost` | Beri bobot slur menurut kualitas bentuk; slur tidak selalu berarti satu suku kata. |
+| **Hard Constraints** | `curve_rules`, `symbol_cost` | Larang pasangan parsial hanya untuk tie yang sudah dikonfirmasi manual, bukan sekadar dua angka bernilai sama. |
+| **Constrained Dynamic Programming** | `align`, `solve`, `refine` | Optimalkan seluruh bait tanpa mengubah urutan atau mengizinkan kelompok melintasi istirahat. Hitung ulang margin terhadap jalur alternatif yang masih sah. |
+| **Penggabungan berdasarkan ID** | `enrich`, `refine_line` | Pertahankan satu peristiwa per digit, rujukan kurva dan rasio ritme tanpa memaksa anggota triplet memiliki lirik yang sama. |
+| **Deteksi konflik** | `conflicts`, `assignments` | Temukan kurva yang terbagi ke beberapa token atau kehilangan pasangan, termasuk perbedaan antar bait. |
+| **Evaluasi berpasangan** | `compare`, `evaluate`, `score` | Gunakan acuan, unit perbandingan dan penyebut yang sama sebelum dan sesudah refinement. |
+
+### Alur pemrosesan
+
+```mermaid
+flowchart TD
+    A[Baseline tahap 6] --> B[Cocokkan gambar, baris dan digit]
+    C[Kurva tahap 7A] --> B
+    D[Triplet tahap 7B] --> B
+    B --> E[Aturan slur dan tie]
+    F[Konfirmasi tie manual] --> E
+    E --> G[DP monoton per bait]
+    B --> H[Hubungkan anggota triplet dengan pengali]
+    G --> I[Bandingkan pasangan dan konflik]
+    H --> J[Gabungkan simbol dan lirik]
+    I --> J
+    J --> K[notation.json dan overlay]
+    A --> L[Evaluasi baseline dan refinement]
+    K --> L
+    M[Anotasi alignment] --> L
+```
+
+### 1. Aturan dan biaya simbol
+
+Setiap kandidat pasangan mengambil satu segmen lirik dan interval digit `I = [start, end)`. Kurva memiliki interval `K` dengan indeks akhir eksklusif. `C_total = C_geometri + Σ Δ(I,K)` untuk setiap pasangan, ditambah biaya melewati not atau lirik seperti Step 6. Tidak ada perubahan biaya untuk melewati digit atau token. Kandidat yang dilarang tidak dimasukkan ke graf DP.
+
+| Bukti | Pengaruh pada kandidat |
+|---|---|
+| Slur tanpa peringatan, `I` sama persis dengan `K` | Bonus `Δ = −0,30 × confidence` |
+| Slur tanpa peringatan, `I` beririsan tetapi tidak mencakup seluruh `K` | Penalti `Δ = +0,25 × confidence` |
+| `I` mencakup seluruh slur dan digit tambahan, atau tidak beririsan | `Δ = 0` |
+| Tie terkonfirmasi, `I` mengambil sebagian tetapi tidak semua anggota tie | Pasangan dilarang |
+| Tie belum terkonfirmasi, kurva meragukan, atau `unknown` | Tidak mengubah biaya |
+| Triplet | Tidak mengubah biaya atau batas suku kata |
+
+Bobot 0,30 dan 0,25 adalah heuristik, bukan hasil pelatihan. Contoh: slur dengan skor 0,90 mengurangi biaya pasangan tepat sebesar 0,27; dua pasangan yang masing-masing hanya mengambil sebagian mendapat total penalti 0,45. Bonus dapat membuat biaya lokal negatif. Graf tetap tanpa siklus karena tiap langkah memajukan indeks. `symbol_cost` mencatat perubahan biaya pasangan. Bandingkan akurasi, bukan besar biaya total dua metode yang berbeda.
+
+### 2. Tie, ritme, dan konflik
+
+`confirmed_ties` adalah set tuple `(nama sampel, line_id, curve_id)` di notebook, kosong secara default. Hanya ID `tie_candidate` yang dapat dikonfirmasi. Digit lanjutan mendapat `tie_from`, bukan suku kata baru. Bila seluruh interval tidak dapat dipasangkan, digit boleh dilewati dan konflik dilaporkan. Usulan pemenggalan per digit ditahan jika menyentuh lanjutan tie. Konfirmasi tidak menghapus bukti asli atau peringatan lain seperti `fragmented`.
+
+Untuk tiap anggota triplet diterima, simpan `triplet_id` dan `duration_multiplier` dari 7B. `null` berarti tidak ada pengali triplet yang diterapkan, bukan durasi nol. Kandidat review tetap terpisah. Belum ada perhitungan durasi absolut.
+
+Setiap bait memiliki peta digit ke `lyric_id`. Kurva slur/tie dengan anggota tanpa lirik diberi konflik `unmatched`; bila semua anggota terpasang tetapi pemilik berbeda, tandai `split`. Ini alasan untuk memeriksa, bukan bukti kesalahan musikal. Simpan `baseline_conflicts`, `conflicts`, dan `changes`. Pasangan baru atau berubah ditandai `alignment_changed`; pasangan yang masih bertentangan dengan kurva diberi `curve_conflict`. Peringatan OCR, ambang margin 0,25 dan biaya tinggi 0,85 tetap mengikuti Step 6.
+
+### 3. Keluaran dan evaluasi
+
+- `data/interpreted/<sampel>/notation.json`: `lines[]` berisi `digits`, `dots`, `beams`, `barlines`, `curves`, `triplets` dan `lyrics[]`. Gunakan `line_id` bersama nama gambar; untuk membandingkan pasangan gunakan nama berkas lirik dan `lyric_id`, bukan nomor alignment yang dapat berubah. Baris instrumental dan `unpaired_lyrics` tetap disimpan.
+- `pending_curve_ids` dan `symbol_review` memisahkan review simbol dari review alignment. `confirmed_tie_ids` mencatat konfirmasi yang dipakai. `needs_review` tingkat gambar juga mempertimbangkan lirik tanpa baris notasi.
+- `data/debug/interpretation/refinement/<sampel>/overlay.png` menampilkan pasangan baru, kurva, konflik, dan kotak triplet pada gambar asli. Bandingkan dengan `data/debug/alignment/<sampel>/overlay.png`.
+- `data/debug/interpretation/evaluation/refinement_metrics.json` menyimpan `baseline`, `refined`, `symbols`, `changed_segments` dan rincian per bait. `margin_changes` menunjukkan selisih terhadap alternatif terbaik untuk token yang ada di kedua hasil. Review dan konflik dihitung juga pada bait tanpa acuan; akurasi memakai `data/annotations/alignment.json` hanya untuk baris berlabel. Periksa `missing` dan `unscored`.
+- Keterbatasan: bukti simbol tidak menambah kandidat di luar jendela geometri Step 6. Margin yang meningkat bukan jaminan bahwa not benar. Nilai hasil pada sampel regresi tidak mengukur generalisasi atau kebenaran interpretasi slur/tie.
+
+### Acuan regresi Step 7C
+
+Hasil sembilan sampel, 17 baris lirik, tanpa konfirmasi tie manual:
+
+| Ukuran | Baseline Step 6 | Refinement Step 7C |
+|---|---:|---:|
+| Relasi digit–segmen benar | 209/209 | 209/209 |
+| Segmen dengan anggota tepat | 185/185 | 185/185 |
+| Kelompok melisma acuan tepat | 17/17 | 17/17 |
+| Istirahat dikecualikan | 5/5 | 5/5 |
+| Pasangan bermargin di bawah 0,25 | 6 | 2 |
+| Pasangan perlu review | 16 | 12 |
+| Baris lirik perlu review | 10 | 9 |
+| Konflik kurva–lirik | 0 | 0 |
+
+Tidak ada digit yang berpindah ke segmen lain. Pada sampel 7 dan 8, bukti slur meningkatkan margin pasangan di sekitar lengkungan karena jalur alternatif yang membelah kelompok menjadi lebih mahal. Misalnya, margin `ha` pada baris kedua sampel 7 berubah dari 0,2386 menjadi 0,8810. Ini mengurangi peringatan, bukan meningkatkan akurasi terukur.
+
+Dari 11 kurva, tujuh slur tanpa peringatan memengaruhi biaya. Satu lengkungan terputus dan tiga kandidat tie tetap perlu pemeriksaan simbol. Tiga triplet memberi pengali 2/3 pada sembilan digit tanpa memaksa pasangan lirik yang sama.
+
 ## Rencana berikutnya — belum diimplementasikan
-
-### Step 7C — Penyempurnaan alignment
-
-Gunakan bukti simbol sebagai masukan tambahan dan bandingkan dengan hasil tahap 6. Jangan memaksa satu suku kata untuk setiap kelompok triplet atau menganggap semua lengkungan sebagai tie.
 
 ### Step 8 — Encoder Parnumation
 
