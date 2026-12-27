@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 8B, encoding Parnumation 3 per baris. Target akhir adalah slide PowerPoint dengan not dan lirik yang dapat diedit. Tata letak dinamis dan ekspor PPTX belum diimplementasikan.
+**Status:** tahap 8C, tata letak slide 16:9 dengan not Parnumation 3 dan lirik Arial pada 48 pt. Pratinjau PNG dan koordinat JSON tersedia. Ekspor PowerPoint yang dapat diedit belum diimplementasikan.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -112,6 +112,14 @@ Setelah 7C dan 8A, buka [08b_parnumation_encoding.ipynb](notebooks/08b_parnumati
 - `data/output/<sampel>/parnumation.json` menyimpan kode, slot, lirik dan alignment. Periksa `encoding_review` serta peringatan sumber 7C sebelum menggunakan hasil.
 - `data/debug/parnumation/encoding/<sampel>/preview.png` menampilkan not pada 48 pt; `data/debug/parnumation/encoding/metrics.json` merangkum cakupan dan alasan review. Lihat [aturan encoder](PARNUMATION.md) dan [metode 8B](FLOW.md#step-8b--encoding-parnumation).
 
+## Menjalankan tahap 8C — tata letak slide 48 pt
+
+Setelah 7C, 8A dan 8B, jalankan [08c_slide_layout.ipynb](notebooks/08c_slide_layout.ipynb) dengan kernel `.venv`. Gunakan file font yang sama dengan 8A, termasuk `ARIAL_TTF` jika diatur. Jalankan ulang 8B setelah mengubah hasil 7C.
+
+- `data/output/<sampel>/layout.json` berisi `slides[].rows[]`. Gunakan `code` per fragmen, bukan TXT padat dari 8B. Koordinat `x` dan `baseline` dalam poin dari kiri atas slide. `lyrics[].runs[]` menyimpan posisi, teks dan ID tiap token lirik. Spasi antar kata dinyatakan oleh jarak, bukan karakter tambahan pada lirik.
+- Periksa `data/debug/parnumation/layout/<sampel>/slide_01.png` dan slide berikutnya. Setiap sampel dimulai pada slide baru. Jika satu kelompok tidak muat, notebook berhenti tanpa mengecilkan huruf. Periksa pengelompokan 7C dan [aturan pemenggalan](FLOW.md#step-8c--tata-letak-slide-48-pt).
+- `data/debug/parnumation/layout/metrics.json` merangkum jumlah baris sumber, fragmen, slide, slot kosong, token, jangkar dan relasi per sampel. Ini bukan validasi PowerPoint.
+
 ## Keputusan utama
 
 - Gunakan OpenCV untuk bentuk dan tata letak, PaddleOCR untuk membaca angka dan lirik, lalu analisis hubungan antarelemen berdasarkan koordinat. Pengenalan simbol musik (OMR) membutuhkan konteks yang tidak diberikan OCR teks saja.
@@ -202,7 +210,9 @@ flowchart TD
     Fonts[Parnumation 3 dan Arial] --> A8[8A. Analisis font 48 pt]
     A8 --> I[8B. Encoder Parnumation]
     R --> I
-    I -.-> L8[8C. Tata letak dan spasi]
+    I --> L8[8C. Tata letak dan spasi]
+    R --> L8
+    A8 --> L8
     L8 -.-> V8[8D. Validasi render]
     V8 -.-> J[9. Ekspor dan validasi PPTX]
 ```
@@ -257,11 +267,11 @@ Simpan ID unik, jenis, nilai bila ada, posisi dan skor keyakinan bila tersedia. 
 
 Tahap 6 memakai **Monotonic Alignment dengan Dynamic Programming**. Setiap bait diproses dari kiri ke kanan. Satu segmen boleh berhubungan dengan beberapa not berturutan. Angka `0` memutus kelompok, sedangkan titik durasi dan garis birama tidak menerima lirik. Garis penghubung pada overlay memperlihatkan posisi yang terbaca dari gambar; `target_x` menyimpan saran posisi untuk render nanti.
 
-Tahap 7C menambahkan bukti slur dan kendala tie terkonfirmasi. Triplet tidak menentukan jumlah suku kata. Tahap 8A mengukur lebar karakter; benturan teks pada slide belum diperiksa.
+Tahap 7C menambahkan bukti slur dan kendala tie terkonfirmasi. Triplet tidak menentukan jumlah suku kata. Tahap 8A mengukur lebar karakter; [tata letak 8C](src/notation_detection/layout.py) memeriksa jarak antarsegmen dan batas slide berdasarkan ukuran tersebut.
 
 ### 5. Encoder dan keluaran
 
-[Encoder 8B](src/notation_detection/parnumation.py) menghasilkan JSON dan TXT. Format lain masih berupa rencana. Cakupan simbol bukan ukuran akurasi visual; periksa hasil render dengan contoh acuan.
+[Encoder 8B](src/notation_detection/parnumation.py) menghasilkan JSON dan TXT. Tahap 8C menambahkan JSON tata letak dan pratinjau PNG. Format lain masih berupa rencana. Cakupan simbol bukan ukuran akurasi visual; periksa hasil render dengan contoh acuan.
 
 | Format | Fungsi |
 | --- | --- |
@@ -300,6 +310,7 @@ notation_detection/
 │   ├── recognition/     # digit.py, lyric.py
 │   ├── alignment.py     # Solver dan evaluasi bersama tahap 6 dan 7C
 │   ├── parnumation.py   # Encoder karakter dan rentang simbol tahap 8B
+│   ├── layout.py        # Spasi dan koordinat slide tahap 8C
 │   ├── analysis/        # spatial.py, notation.py
 │   ├── exporters/       # json_exporter.py, text_exporter.py, html_exporter.py
 │   ├── models/          # bounding_box.py, symbol.py, note.py, lyric.py, score.py

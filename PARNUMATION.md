@@ -46,6 +46,10 @@ Dua contoh acuan pengguna adalah `j56` dan `j5j 6`. Pada kontrol `j5 6`, spasi m
 - Triol padat memakai `v`, `Â`, `m` pada tiga digit, ditambah prefiks beam yang sesuai. Ekstensi `b` pada spasi dalam triol masih eksperimental (`extended_triplet`). Pengali durasi 2/3 tetap berada di sumber 7C.
 - `encoding_review` menunjukkan simbol yang dilewatkan atau didekati. Periksa juga `pending_curve_ids` dan `source_needs_review`. Mode padat belum menyesuaikan lebar lirik.
 
+## Tata letak 8C
+
+Gunakan `slides[].rows[].code` dari `layout.json` untuk tiap fragmen. Kode ini sudah memperhitungkan lebar lirik Arial dan menghitung ulang prefiks, termasuk bila beam melewati spasi. Jangan menghapus spasi atau memecah kelompok secara manual. Posisi kiri tiap token lirik ada di `lyrics[].runs[].x`, baseline di `lyrics[].baseline`. Keduanya dalam poin slide, bukan piksel PNG. Detail [metode dan aturan pemenggalan](FLOW.md#step-8c--tata-letak-slide-48-pt).
+
 ## Implikasi untuk PPTX
 
 Pada 48 pt, langkah digit dan spasi Parnumation adalah 1229 × 48 / 2048 = 28,8046875 pt. Lebar tinta `j` sendiri sekitar 46,57 pt tetapi langkahnya nol. Di Arial, spasi 13,34 pt, `i` 10,66 pt dan `m` 39,98 pt. Jadi jangan menyalin jumlah spasi not ke lirik. Gunakan pusat slot untuk not, lalu ukur lebar segmen lirik sebelum memosisikannya. Sisakan ruang di atas dan bawah baseline untuk tinta yang melampaui metrik baris, terutama triol dan lengkungan.

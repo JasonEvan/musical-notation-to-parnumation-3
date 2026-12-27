@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–8B sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Analisis font 8A berjalan mandiri dengan `.venv`. Tahap 8B memakai kernel yang sama dan memerlukan 7C serta 8A. Tahap 8C–9 masih berupa rencana.
+**Tahap 1–8C sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Analisis font 8A berjalan mandiri dengan `.venv`. Tahap 8B dan 8C memakai kernel yang sama dan memerlukan 7C serta 8A. Tahap 8D–9 masih berupa rencana.
 
 Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, **Python (notation OCR)** untuk 7B, lalu `.venv` untuk 7C. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -32,7 +32,9 @@ flowchart TD
     Fonts[Parnumation 3 dan Arial] --> A8[8A. Analisis font 48 pt]
     A8 --> I[8B. Encoder Parnumation]
     R --> I
-    I -.-> L8[8C. Tata letak dan spasi]
+    I --> L8[8C. Tata letak dan spasi]
+    R --> L8
+    A8 --> L8
     L8 -.-> V8[8D. Validasi render]
     V8 -.-> J[9. Ekspor dan validasi PPTX]
 ```
@@ -57,6 +59,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 7C | Constrained Dynamic Programming dan perbandingan berpasangan | Apakah simbol mendukung hubungan lirik tanpa mengubah pasangan yang benar? |
 | 8A | Metrik TrueType, rasterisasi FreeType dan profil proyeksi | Apakah spasi menggeser not tanpa memutus beam? |
 | 8B | Pengurutan spasial, pemetaan karakter dan pelapisan rentang | Apakah setiap simbol berada di slot dan kelompok yang benar? |
+| 8C | Interpolasi jangkar, batas jarak dan pemenggalan dengan dynamic programming | Apakah teks muat di slide tanpa memutus kelompok atau menggeser pasangan? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -809,8 +812,58 @@ Triol yang diterima harus bertanda 3, tiga digit berurutan dan tanpa review. Jik
 
 **Regresi.** Sembilan sampel acuan mencakup 17 baris, 214 digit termasuk 5 istirahat, 27 titik oktaf, 43 titik durasi, 66 birama, 80 beam, 11 kurva (4 tertunda) dan 3 triol. Enam beam satu anggota dan dua kandidat napas perlu pemeriksaan encoding. Notebook membandingkan 12 pola spasi dengan 8A dan menguji lengkungan pendek serta panjang. Hitungan ini mengukur cakupan terhadap 7C, bukan akurasi terhadap transkripsi manual.
 
+## Step 8C — Tata letak slide 48 pt
+
+[Notebook](notebooks/08c_slide_layout.ipynb) · [Modul](src/notation_detection/layout.py) · [Konvensi font](PARNUMATION.md)
+
+```mermaid
+flowchart TD
+    A[7C. Token dan jangkar per bait] --> D[Proyeksi jangkar ke slot not]
+    B[8B. Slot padat dan penyangga] --> D
+    C[8A. Advance kedua font] --> E[Hitung lebar dan jarak minimum]
+    D --> E
+    E --> F[Tambah spasi dan encode ulang 8B]
+    F --> G[Batasi titik potong]
+    G --> H[Dynamic programming per baris sumber]
+    H --> I{Semua kelompok muat?}
+    I -->|Tidak| J[Hentikan dan laporkan baris]
+    I -->|Ya| K[Posisikan token dan susun slide]
+    K --> L[Audit token, pasangan dan batas]
+    L --> M[JSON koordinat dan pratinjau PNG]
+```
+
+| Metode | Implementasi | Tujuan dan alasan |
+|---|---|---|
+| Pengukuran advance desain | `layout_score`, `_verse` | Jumlahkan advance Arial dari 8A per token tanpa kerning. Titik dan koma menambah ruang di kanan tanpa mengubah pusat suku kata. |
+| Interpolasi linear jangkar | `_anchor` | Pertahankan `target_x` dari 7C relatif terhadap digit pertama dan terakhir. Melisma tidak otomatis dipusatkan dan usulan pemecahan kata tidak diterapkan. |
+| Pemenuhan kendala jarak diskret | `_spacing`, `_layout_line`, `encode_line` | Tambah slot utuh pada jarak yang kurang untuk semua bait. Jalankan ulang encoder agar beam dan lengkungan tetap melintasi spasi. |
+| Pemenggalan optimal pada graf asiklik | `_breaks`, `_wrap` | Coba fragmen dari batas aman ke batas aman. Dynamic programming menghindari pilihan lokal yang menyisakan fragmen kecil atau memutus simbol. |
+| Penempatan absolut dan pengisian slide berurutan | `_place_words`, `layout_score` | Pusatkan gabungan not dan lirik, lalu kelompok baris secara vertikal. Jaga ukuran huruf tetap. |
+| Audit korespondensi dan rasterisasi | `audit`, `preview` | Cocokkan urutan ID dan teks sumber, periksa jangkar, jarak serta batas. Pillow FreeType `Layout.BASIC` menggambar per slot dan token pada 144 dpi, bukan dengan tab atau spasi Arial. |
+
+### Dari piksel sumber ke poin slide
+
+Slide 16:9 berukuran 960 × 540 pt, margin 28 pt tiap sisi. Satu slot `S = 28,8046875 pt`. Lebar lirik `W` adalah jumlah `advance_pt` karakter pada 48 pt. Dengan pusat digit sumber `xa, xb`, hitung `f = (target_x − xa)/(xb − xa)` atau 0 untuk satu digit. Untuk indeks slot `a, b` mulai 0, pusat lirik lokal `C = S × (a + 0,5 + f × (b − a))`. Posisi absolut kiri = asal fragmen + `C − W/2`. Ini mempertahankan hubungan musikal, bukan skala halaman sumber.
+
+Untuk dua segmen berurut, jarak minimum `D = (W1 + W2)/2 + lebar tanda setelah segmen 1 + 13,3359375 pt` (satu spasi Arial). Tambahkan `max(0, ceil((D − (C2 − C1))/S))` slot sebelum kelompok kanan. Jika dipisah birama tepat di depan digit kanan, bagi tambahan di kedua sisi birama. Proses berdasarkan awal kelompok kanan, gunakan jarak baru untuk bait berikutnya. Penambahan tidak memperkecil jarak pasangan yang berurutan. Samakan kedua langkah triol ke nilai terbesar; pengapit tambahan tetap berstatus `extended_triplet`. Spasi penyangga 8B dihitung sekali, bukan tambahan ketukan.
+
+Tanda hubung berada di tengah ruang antarsegmen lirik, atau tepat sesudah segmen terakhir bila berganti baris. Koma dan titik menempel pada segmen sebelumnya. Token tetap terpisah dan dapat ditelusuri melalui ID lokal per bait. Segmen tanpa pasangan atau pemisah tanpa segmen di awal memerlukan koreksi sumber; jangan menebak posisi. Lirik tanpa baris notasi diteruskan sebagai `unpaired_lyrics`, tidak ditempatkan otomatis.
+
+### Pemenggalan dan halaman
+
+Jangan memotong beam, triol, kurva (termasuk lintas birama), kelompok digit satu segmen lirik atau digit dengan titik durasinya. Jangan mulai fragmen baru dengan garis birama. Hitung lebar gabungan dari tepi not dan seluruh bait, termasuk tanda akhir. Saat berpindah baris buang hanya jarak tambahan di batas potong, bukan spasi penyangga. Setiap pilihan harus muat dalam 904 pt. Minimalkan secara leksikografis `(jumlah fragmen, jumlah potongan bukan setelah birama, jumlah kuadrat sisa lebar)`. Baris sumber berbeda tidak digabung menjadi satu baris.
+
+Tinggi blok `102 + 66 × jumlah bait` pt: ruang not 76 pt di atas dan 26 pt di bawah baseline; per bait 6 pt jarak, 46 pt di atas dan 14 pt di bawah baseline. Pisahkan blok dengan 24 pt. Tambahkan slide saat tinggi total akan melewati 484 pt. Satu kelompok terlalu lebar atau satu blok terlalu tinggi menghasilkan `ValueError`, bukan pemotongan atau pengecilan font. Setiap gambar dimulai di slide baru.
+
+### Kontrak dan evaluasi
+
+- `data/output/<sampel>/layout.json`: `image`, `width`, `height`, `size_pt`, `slot_pt`, nama `fonts`, `slides[].rows[]`, `unpaired_lyrics` dan `needs_review`. `height` di dalam slide menyatakan tinggi isi, bukan ukuran kanvas. Setiap fragmen memiliki `line_id`, `code`, `slots`, `x`, `width`, `baseline`, `height`, `lyrics`, `needs_review` dan `encoding_review` tingkat baris sumber.
+- Semua koordinat slide dalam pt dari kiri atas, Y ke bawah. `slots[i].x` tetap piksel sumber atau null, **bukan** X slide. Posisi kiri slot = `row.x + i × slot_pt`. Setiap `lyrics[]` memiliki nama crop, `baseline` dan `runs[]` dengan `id`, `type`, `text`, `x`, `width` dan `digit_ids` untuk segmen huruf.
+- `data/debug/parnumation/layout/<sampel>/slide_NN.png`: 1920 × 1080 piksel. `data/debug/parnumation/layout/metrics.json` melaporkan hitungan per gambar dan total. Toleransi koordinat desain 0,000001 pt untuk galat numerik. Pemeriksaan batas memakai kotak teks raster; belum menguji perbedaan shaping PowerPoint, kemiripan visual dengan sumber atau ketepatan OCR.
+
+**Hasil regresi 8C.** Sembilan sampel menghasilkan 30 fragmen dari 17 baris sumber, tersebar pada 17 slide. Terdapat 323 slot simbol dan 295 slot kosong termasuk penyangga. Urutan 316 token terjaga, 185/185 jangkar sesuai proyeksi dan 209/209 relasi digit–segmen tetap sama. Tidak ada benturan kotak desain lirik atau tinta keluar slide pada pratinjau. Karena baris sumber tidak digabung, sampel 3 dan 9 menyisakan satu segmen pada slide terakhir. Ini konsekuensi pemenggalan, bukan kehilangan lirik.
+
 ## Rencana berikutnya — belum diimplementasikan
 
-- **8C:** tata kelompok not dan lirik Arial berdasarkan jangkar, lebar teks dan ruang slide. Pertahankan 48 pt; pecah baris atau slide bila perlu.
 - **8D:** bandingkan hasil render dengan gambar sumber, termasuk benturan dan garis yang terpotong.
 - **9A–9B:** buat PPTX dengan teks yang dapat diedit lalu validasi posisi, font dan pemenggalan di PowerPoint.
