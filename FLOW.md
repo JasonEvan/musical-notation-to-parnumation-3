@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–8C sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Analisis font 8A berjalan mandiri dengan `.venv`. Tahap 8B dan 8C memakai kernel yang sama dan memerlukan 7C serta 8A. Tahap 8D–9 masih berupa rencana.
+**Tahap 1–8D sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Analisis font 8A berjalan mandiri dengan `.venv`. Tahap 8B–8D memakai kernel yang sama dan memerlukan 7C serta 8A. Tahap 9 masih berupa rencana.
 
 Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, **Python (notation OCR)** untuk 7B, lalu `.venv` untuk 7C. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -35,7 +35,10 @@ flowchart TD
     I --> L8[8C. Tata letak dan spasi]
     R --> L8
     A8 --> L8
-    L8 -.-> V8[8D. Validasi render]
+    L8 --> V8[8D. Validasi render]
+    R --> V8
+    A8 --> V8
+    Original[Gambar asli] --> V8
     V8 -.-> J[9. Ekspor dan validasi PPTX]
 ```
 
@@ -60,6 +63,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 8A | Metrik TrueType, rasterisasi FreeType dan profil proyeksi | Apakah spasi menggeser not tanpa memutus beam? |
 | 8B | Pengurutan spasial, pemetaan karakter dan pelapisan rentang | Apakah setiap simbol berada di slot dan kelompok yang benar? |
 | 8C | Interpolasi jangkar, batas jarak dan pemenggalan dengan dynamic programming | Apakah teks muat di slide tanpa memutus kelompok atau menggeser pasangan? |
+| 8D | Pencocokan ID, perbandingan mask dan profil proyeksi | Apakah tinta pratinjau utuh dan bentuknya sesuai dengan sumber? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -863,7 +867,45 @@ Tinggi blok `102 + 66 × jumlah bait` pt: ruang not 76 pt di atas dan 26 pt di b
 
 **Hasil regresi 8C.** Sembilan sampel menghasilkan 30 fragmen dari 17 baris sumber, tersebar pada 17 slide. Terdapat 323 slot simbol dan 295 slot kosong termasuk penyangga. Urutan 316 token terjaga, 185/185 jangkar sesuai proyeksi dan 209/209 relasi digit–segmen tetap sama. Tidak ada benturan kotak desain lirik atau tinta keluar slide pada pratinjau. Karena baris sumber tidak digabung, sampel 3 dan 9 menyisakan satu segmen pada slide terakhir. Ini konsekuensi pemenggalan, bukan kehilangan lirik.
 
+## Step 8D — Validasi render
+
+[Notebook](notebooks/08d_render_validation.ipynb) · [Modul](src/notation_detection/render_validation.py)
+
+Bandingkan **PNG tersimpan** dengan tinta yang diharapkan dan crop gambar asli. Pemenggalan, jarak dan font berubah di 8C sehingga perbandingan piksel seluruh halaman tidak bermakna. Tahap ini tidak mengubah sumber maupun hasil 8C.
+
+```mermaid
+flowchart TD
+    A[Gambar asli dan kotak 7C] --> B[Crop per ID dan Otsu lokal]
+    C[Layout 8C dan font 8A] --> D[Rasterisasi lapisan terpisah]
+    D --> E[Gabungkan tinta per simbol]
+    E --> F[Deteksi benturan dan batas]
+    G[PNG 8C] --> H[Bandingkan tinta dan proyeksi garis]
+    E --> H
+    H --> I[Normalisasi dan skor bentuk]
+    B --> I
+    F --> J[Overlay dan laporan per slide]
+    H --> J
+    I --> J
+    J --> K[Audit ID lintas slide dan ringkasan]
+```
+
+| Metode | Implementasi | Alasan |
+|---|---|---|
+| Pencocokan ID lintas fragmen | `_symbols`, `missing_symbols`, `summarize` | Kunci gambar, `line_id`, ID simbol; tambahkan nama crop untuk token setiap bait. Hitung ID hilang dan duplikat setelah semua slide. Noise dan kandidat napas tidak termasuk target encoding. |
+| Rasterisasi lapisan dengan FreeType | `_parts`, `_bands`, `_merge` | Pisahkan digit, titik oktaf dan tingkat beam dengan profil baris. Gabungkan potongan satu beam, lengkungan atau triol sebelum menguji benturan agar sambungan yang disengaja tidak dihitung ganda. |
+| Peta kepemilikan piksel | `validate_slide` | Tinta dua ID pada piksel yang sama menandai `collision` pada keduanya. Kotak tinta kosong atau keluar slide menandai `clipped`. Ukuran PNG yang berbeda dari ukuran slide × dpi/72 menghentikan validasi. |
+| Proyeksi biner dan selisih mask | `_measure` | Cari `missing_ink` dan hitung `gap_px` pada garis. Periksa setiap kolom beam dan lengkung, setiap baris birama, dan hanya kolom bertinta yang diharapkan pada triol karena pengapit sengaja terbuka di tengah. |
+| Otsu lokal dan kemiripan bentuk toleran | `_source_crop`, `_trim`, `_similarity` | Pisahkan tinta pada `bbox_original`, pangkas tepi kosong, lalu bandingkan bentuk pada ukuran sama tanpa memaksakan jarak antarnot seperti sumber. |
+| Inspeksi berpasangan | `comparison`, `validate_sample` | Urutkan temuan dahulu lalu skor menaik. Crop yang ditampilkan mempertahankan rasio, berbeda dari mask untuk skor. |
+
+**Parameter.** Mask glyph memakai alpha ≥ 128. Piksel PNG dengan luminans < 144 dianggap tinta; di luar mask, hanya luminans < 96 dilaporkan sebagai `extra_ink_px` agar tepi antialias tidak mendominasi. Ambang Otsu sumber dibatasi 96–210 agar crop yang hampir seragam tetap dapat dinilai. Normalisasi mask ke 48 × 48 dengan nearest neighbor. Untuk sumber `A` dan tinta PNG di dalam mask referensi `B`, gunakan `(jumlah A di dilasi B + jumlah B di dilasi A) / (jumlah A + jumlah B)`. Dilasi 3 × 3 memberi toleransi satu piksel. Mask kosong mendapat 0. Skor < 0,75 menghasilkan `shape_difference`, bukan keputusan salah not.
+
+**Keluaran** di `data/debug/parnumation/validation/`: `metrics.json` berisi `samples` dan `totals` (jumlah elemen, temuan, median per jenis). `<sampel>/report.json` menyimpan `summary`, `upstream_review`, `missing` dan `pages[].records[]`. `source_bbox` dan `render_bbox` adalah `[x,y,w,h]` dalam piksel gambar asli dan PNG slide masing-masing. `missing_px` menghitung tinta referensi yang tidak muncul; `gap_px` menghitung posisi proyeksi kosong, bukan panjang putus terbesar. `collisions` berisi pasangan baris dan ID. `slide_NN_overlay.png` dan `slide_NN_comparison.png` menggunakan hijau untuk elemen tanpa temuan, jingga untuk selisih bentuk saja, merah untuk masalah lain.
+
+**Regresi sembilan sampel.** Pada 17 PNG, 760 elemen memiliki pasangan tanpa ID hilang atau ganda. Tidak ditemukan tinta hilang, tinta ekstra kuat, benturan, garis terputus atau elemen terpotong. Ada 29 peringatan bentuk: 11 lengkungan, 3 triol, 5 beam, 5 birama, 3 tanda hubung, 1 titik durasi dan 1 digit. Semua lengkungan dan triol berada di bawah ambang. Perubahan panjang pengapit dan profil kurva membuat skor jenis ini sensitif terhadap tata letak; periksa crop berpasangan, jangan menolak simbol otomatis. Untuk digit, periksa `sampel6/slide_02_comparison.png`, baris 2 `digit_013` (0,7219).
+
+**Batas.** Perubahan jenis huruf, ketebalan, crop yang menyentuh tetangga dan simbol kecil bisa menurunkan skor. Normalisasi menghilangkan rasio aspek sehingga skor tinggi tidak membuktikan durasi atau lebar beam sudah benar. Uji proyeksi bukan uji konektivitas diagonal. Benturan diuji dari lapisan layout, bukan klasifikasi tinta asing. Acuan 7C bisa keliru; simbol yang luput sejak deteksi tidak dapat ditemukan lewat pencocokan ID. Ini bukan uji akurasi independen atau hasil PowerPoint.
+
 ## Rencana berikutnya — belum diimplementasikan
 
-- **8D:** bandingkan hasil render dengan gambar sumber, termasuk benturan dan garis yang terpotong.
 - **9A–9B:** buat PPTX dengan teks yang dapat diedit lalu validasi posisi, font dan pemenggalan di PowerPoint.

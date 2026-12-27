@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 8C, tata letak slide 16:9 dengan not Parnumation 3 dan lirik Arial pada 48 pt. Pratinjau PNG dan koordinat JSON tersedia. Ekspor PowerPoint yang dapat diedit belum diimplementasikan.
+**Status:** tahap 8D, validasi pratinjau slide 16:9 terhadap gambar sumber. Not memakai Parnumation 3, lirik Arial, keduanya 48 pt. Ekspor PowerPoint yang dapat diedit belum diimplementasikan.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -120,6 +120,14 @@ Setelah 7C, 8A dan 8B, jalankan [08c_slide_layout.ipynb](notebooks/08c_slide_lay
 - Periksa `data/debug/parnumation/layout/<sampel>/slide_01.png` dan slide berikutnya. Setiap sampel dimulai pada slide baru. Jika satu kelompok tidak muat, notebook berhenti tanpa mengecilkan huruf. Periksa pengelompokan 7C dan [aturan pemenggalan](FLOW.md#step-8c--tata-letak-slide-48-pt).
 - `data/debug/parnumation/layout/metrics.json` merangkum jumlah baris sumber, fragmen, slide, slot kosong, token, jangkar dan relasi per sampel. Ini bukan validasi PowerPoint.
 
+## Menjalankan tahap 8D — validasi render
+
+Jalankan [08d_render_validation.ipynb](notebooks/08d_render_validation.ipynb) setelah 8C dengan `.venv` dan font yang sama. Diperlukan OpenCV, NumPy dan Pillow. Pertahankan gambar asli, `notation.json`, `font_metrics.json`, `layout.json` dan PNG slide 8C dari proses yang sama.
+
+- Buka `data/debug/parnumation/validation/<sampel>/slide_NN_overlay.png`. Merah menandai masalah tinta, garis, batas atau benturan; jingga menandai perbedaan bentuk; hijau berarti tidak ada temuan untuk elemen itu.
+- `slide_NN_comparison.png` memasangkan crop asli di kiri dan hasil render di kanan. Periksa baris dan ID yang ditandai sebelum mengubah aturan. Skor bentuk rendah tidak membuktikan OCR salah.
+- `report.json` per sampel menyimpan lokasi, skor, alasan dan daftar simbol tanpa pasangan. `data/debug/parnumation/validation/metrics.json` merangkum seluruh sampel. Peringatan 7C–8C tetap berlaku. Lihat [metode 8D](FLOW.md#step-8d--validasi-render).
+
 ## Keputusan utama
 
 - Gunakan OpenCV untuk bentuk dan tata letak, PaddleOCR untuk membaca angka dan lirik, lalu analisis hubungan antarelemen berdasarkan koordinat. Pengenalan simbol musik (OMR) membutuhkan konteks yang tidak diberikan OCR teks saja.
@@ -213,7 +221,10 @@ flowchart TD
     I --> L8[8C. Tata letak dan spasi]
     R --> L8
     A8 --> L8
-    L8 -.-> V8[8D. Validasi render]
+    L8 --> V8[8D. Validasi render]
+    R --> V8
+    A8 --> V8
+    Original[Gambar asli] --> V8
     V8 -.-> J[9. Ekspor dan validasi PPTX]
 ```
 
@@ -311,6 +322,7 @@ notation_detection/
 │   ├── alignment.py     # Solver dan evaluasi bersama tahap 6 dan 7C
 │   ├── parnumation.py   # Encoder karakter dan rentang simbol tahap 8B
 │   ├── layout.py        # Spasi dan koordinat slide tahap 8C
+│   ├── render_validation.py # Audit tinta dan bentuk tahap 8D
 │   ├── analysis/        # spatial.py, notation.py
 │   ├── exporters/       # json_exporter.py, text_exporter.py, html_exporter.py
 │   ├── models/          # bounding_box.py, symbol.py, note.py, lyric.py, score.py

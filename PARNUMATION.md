@@ -50,6 +50,10 @@ Dua contoh acuan pengguna adalah `j56` dan `j5j 6`. Pada kontrol `j5 6`, spasi m
 
 Gunakan `slides[].rows[].code` dari `layout.json` untuk tiap fragmen. Kode ini sudah memperhitungkan lebar lirik Arial dan menghitung ulang prefiks, termasuk bila beam melewati spasi. Jangan menghapus spasi atau memecah kelompok secara manual. Posisi kiri tiap token lirik ada di `lyrics[].runs[].x`, baseline di `lyrics[].baseline`. Keduanya dalam poin slide, bukan piksel PNG. Detail [metode dan aturan pemenggalan](FLOW.md#step-8c--tata-letak-slide-48-pt).
 
+## Membaca validasi 8D
+
+[Validasi render](FLOW.md#step-8d--validasi-render) memisahkan titik oktaf dari angka serta tingkat beam berdasarkan baris tinta pada glyph Parnumation 3. Potongan satu simbol boleh saling menimpa, misalnya prefiks `j` yang berurutan pada satu beam. Tumpang tindih antara pemilik berbeda ditandai `collision`. Periksa `stroke_gap` untuk garis terputus dan `shape_difference` untuk perbedaan bentuk terhadap crop asli. Garis utuh tidak menghapus status review pada beam satu anggota atau pengapit triol yang diperpanjang.
+
 ## Implikasi untuk PPTX
 
 Pada 48 pt, langkah digit dan spasi Parnumation adalah 1229 × 48 / 2048 = 28,8046875 pt. Lebar tinta `j` sendiri sekitar 46,57 pt tetapi langkahnya nol. Di Arial, spasi 13,34 pt, `i` 10,66 pt dan `m` 39,98 pt. Jadi jangan menyalin jumlah spasi not ke lirik. Gunakan pusat slot untuk not, lalu ukur lebar segmen lirik sebelum memosisikannya. Sisakan ruang di atas dan bawah baseline untuk tinta yang melampaui metrik baris, terutama triol dan lengkungan.
