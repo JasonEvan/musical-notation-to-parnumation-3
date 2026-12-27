@@ -2,7 +2,18 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** analisis visual lima sampel dan rencana pengembangan. Belum ada implementasi atau pengukuran akurasi. Arti kode Parnumation untuk setiap simbol masih perlu diverifikasi dengan font dan contoh pasangan gambar–teks yang benar.
+**Status:** tahap 1, eksperimen preprocessing. Segmentasi, OCR, dan encoder belum diimplementasikan. Arti kode Parnumation untuk setiap simbol masih perlu diverifikasi dengan font dan contoh pasangan gambar–teks yang benar.
+
+## Menjalankan tahap 1
+
+Dari root proyek, gunakan virtual environment yang berisi OpenCV, NumPy, Pillow, Matplotlib, Jupyter, dan ipykernel:
+
+```bash
+source .venv/bin/activate
+jupyter lab notebooks/01_preprocessing.ipynb
+```
+
+Pilih kernel dari `.venv` lalu **Run All**. [Notebook preprocessing](notebooks/01_preprocessing.ipynb) membandingkan Otsu dan adaptive Gaussian pada semua `data/sample/sampel*.png`. Periksa panel di `data/debug/` sebelum memilih metode per gambar. Mask akhir di `data/processed/` memakai tinta putih pada latar hitam. Kedua folder hasil diabaikan Git.
 
 ## Keputusan utama
 
