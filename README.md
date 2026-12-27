@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 3, eksperimen deteksi garis ketukan dan birama. OCR dan encoder belum diimplementasikan. Arti kode Parnumation untuk setiap simbol masih perlu diverifikasi dengan font dan contoh pasangan gambar–teks yang benar.
+**Status:** tahap 4, eksperimen deteksi titik dan lokasi angka. OCR dan encoder belum diimplementasikan. Arti kode Parnumation untuk setiap simbol masih perlu diverifikasi dengan font dan contoh pasangan gambar–teks yang benar.
 
 ## Menjalankan tahap 1
 
@@ -26,6 +26,12 @@ Setiap folder `data/segmented/<nama sampel>/` berisi potongan biner selebar gamb
 Setelah segmentasi, pilih **Run All** di [notebook deteksi garis](notebooks/03_line_detection.ipynb). Bandingkan kandidat horizontal dan vertikal dengan `data/debug/line_detection/<sampel>/*_overlay.png`. Biru menunjukkan garis ketukan utama, hijau tingkat tambahan, jingga birama, merah penutup, dan ungu kandidat yang belum pasti.
 
 Di `data/detected/<sampel>/<baris>/`, `lines.json` menyimpan kelompok garis, setiap batang birama, dan koordinat lokal (`bbox`), mask tahap 1 (`bbox_processed`), serta gambar asli (`bbox_original`). `beam_mask.png` dan `barline_mask.png` hanya berisi tinta garis tervalidasi. `combined_mask.png` menggabungkan keduanya. Gunakan `without_lines.png` untuk memeriksa titik dan angka tanpa mengubah sumber. Kandidat ambigu tetap ada di gambar tersebut.
+
+## Menjalankan tahap 4
+
+Setelah deteksi garis, pilih **Run All** di [notebook deteksi titik](notebooks/04_dot_detection.ipynb). Buka `data/debug/dot_detection/<sampel>/*_overlay.png`: biru untuk oktaf atas, hijau untuk oktaf bawah, jingga untuk durasi, dan merah untuk kandidat yang tidak dipakai. Periksa juga `*_attached.png` untuk membandingkan angka asli, batas titik yang menempel, dan hasil pemisahan.
+
+Di `data/detected/<sampel>/<baris>/`, `dots.json` memuat kandidat angka (`value` masih kosong), titik, posisi, dan referensi ke beam tahap 3. `digit_id` menghubungkan oktaf ke angka; `previous_digit_id` menunjukkan angka sebelumnya untuk titik durasi dalam birama yang sama. `dot_mask.png` menggabungkan `octave_mask.png` dan `duration_mask.png`. Hanya titik yang diterima dihapus dari salinan `without_dots.png`; kandidat `noise` dan `unknown` tetap tersedia untuk diperiksa.
 
 ## Keputusan utama
 
@@ -171,7 +177,7 @@ notation_detection/
 │   ├── sample/          # Gambar asli untuk eksperimen
 │   ├── processed/       # Gambar hasil preprocessing dan mask
 │   ├── segmented/       # Potongan baris dan layout.json per gambar
-│   ├── detected/        # Garis, mask, dan salinan tanpa garis per baris notasi
+│   ├── detected/        # Garis, titik, kandidat angka, mask, dan salinan per baris notasi
 │   ├── debug/           # Overlay deteksi dan hubungan simbol
 │   └── output/          # Hasil ekspor
 ├── src/notation_detection/
