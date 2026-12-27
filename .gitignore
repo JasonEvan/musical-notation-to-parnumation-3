@@ -1,0 +1,40 @@
+# Lingkungan Python dan konfigurasi lokal
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Cache, build, dan pengujian Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+/build/
+/dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Jupyter: notebook sumber tetap masuk Git
+.ipynb_checkpoints/
+
+# Data lokal dan hasil pemrosesan; data/sample/ tetap masuk Git
+/data/processed/
+/data/debug/
+/data/output/
+/data/train/
+/data/val/
+/data/test/
+
+# Aplikasi lokal dan log
+/instance/
+*.log
+
+# Editor dan sistem operasi
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
