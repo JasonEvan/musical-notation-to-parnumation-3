@@ -1,8 +1,8 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–5B sudah tersedia di notebook.** Angka dan lirik sudah memiliki posisi masing-masing. Tahap 6–9 masih berupa rencana.
+**Tahap 1–6 sudah tersedia di notebook.** Not dan lirik sudah dipasangkan berdasarkan posisi. Tahap 7–9 masih berupa rencana.
 
-Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4 dan **Python (notation OCR)** untuk 5A dan 5B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
+Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, lalu `.venv` untuk tahap 6. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
 ## Peta alur
 
@@ -14,16 +14,30 @@ flowchart TD
     D -->|Salinan tanpa garis| E[4. Deteksi titik dan lokasi angka]
     E -->|Kandidat angka| F[5A. Pengenalan angka]
     C -->|Baris lirik| L[5B. Pengenalan lirik]
-    L -.-> G
-    D -.->|Kelompok ketukan dan birama| G[6. Penyelarasan not dan lirik]
-    E -.->|Oktaf dan titik durasi| G
-    F -.-> G
+    L --> G
+    D -->|Garis birama| G[6. Penyelarasan not dan lirik]
+    E -->|Titik durasi| G
+    F --> G
     G -.-> H[7. Interpretasi slur dan triplet]
     H -.-> I[8. Encoder Parnumation]
     I -.-> J[9. Pratinjau dan ekspor]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
+
+### Cara membaca metode dan parameter
+
+`w` dan `h` adalah lebar dan tinggi kotak komponen. `H` adalah tinggi acuan yang **dihitung ulang** pada masing-masing tahap, bukan konstanta seluruh gambar. Kepadatan tinta adalah jumlah piksel tinta dibagi `w × h`. Ambang geometri dan skor keputusan di bawah adalah heuristik untuk sampel yang tersedia, bukan aturan baku notasi atau probabilitas.
+
+| Tahap | Metode utama | Keputusan yang perlu diperiksa |
+|---|---|---|
+| 1 | Otsu dan Adaptive Gaussian Thresholding | Apakah titik dan garis tipis bertahan? |
+| 2 | Connected Component Analysis, proyeksi horizontal, dan klasifikasi berbobot | Ke baris mana tanda kecil ikut? |
+| 3 | Morphological Opening terarah dan pengelompokan geometri | Apakah garis terpisah dari angka dan lengkungan? |
+| 4 | Analisis bentuk dan proyeksi lokal | Apakah titik terpisah dari badan angka dan terhubung ke induk yang benar? |
+| 5A | PaddleOCR dan korelasi template ternormalisasi | Apakah bukti cukup untuk menerima satu digit? |
+| 5B | PaddleOCR, posisi karakter CTC, dan proyeksi tinta | Apakah teks serta posisi setiap segmen cocok? |
+| 6 | Monotonic Alignment dengan Dynamic Programming | Apakah urutan dan rentang not tiap segmen benar? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -49,7 +63,10 @@ flowchart TD
 ```
 
 - **Crop sebelum threshold.** Potongan gambar sebelumnya di tepi atas bisa menyerupai titik musik. Batas ditentukan manual pada resolusi asli: sampel 1 dipotong 3 piksel, sampel 3 dan 5 masing-masing 8 piksel. Gambar tanpa entri `crop_top_px` tidak dipotong.
-- **Dua metode threshold.** Otsu memilih satu ambang global. Adaptive Gaussian memakai lingkungan lokal dengan ukuran jendela sekitar dua kali tinggi karakter. Panel perbandingan membantu memilih metode; pemilihan tidak otomatis berdasarkan kualitas gambar.
+- **Resize.** Setelah transparansi digabungkan dengan putih, simpan grayscale sebelum resize. Pembesaran memakai interpolasi kubik, pengecilan memakai `INTER_AREA`. `sx` dan `sy` dihitung dari ukuran piksel aktual setelah pembulatan. Tidak ada rotasi atau koreksi kemiringan.
+- **Otsu** memilih ambang global yang memaksimalkan pemisahan dua kelas intensitas. Cocok sebagai awal untuk latar seragam. Pada mask Otsu, ambil median tinggi komponen dengan `h ≥ 5 px` dan `0,2 ≤ w/h ≤ 1,6`, lalu bulatkan ke bawah. Jika tidak ada, gunakan sepersepuluh tinggi gambar, dibulatkan ke bawah, minimum 1 px.
+- **Adaptive Gaussian** membandingkan setiap piksel dengan rata-rata berbobot Gaussian di jendela `2H + 1` dikurangi `adaptive_offset` (9). Ini membantu saat pencahayaan tidak merata, tetapi bisa menghilangkan garis tipis. Kedua metode memakai ambang terbalik agar tinta menjadi foreground.
+- **Pemilihan manual.** `overrides` per nama sampel mengalahkan `method` global. Panel hanya membandingkan hasil. `remove_specks=True` membuang komponen berluas tepat satu piksel setelah pemilihan, dengan delapan arah ketetanggaan. Notebook menolak crop di luar gambar serta mask kosong atau penuh.
 - **Setelan awal:** skala 1, Otsu, filter piksel tunggal nonaktif. Tinta bernilai 255 (putih) dan latar 0 (hitam). Filter tidak diaktifkan secara global karena titik asli juga bisa kecil.
 
 **Keluaran di `data/processed/`:** `*_gray.png` sebelum resize, `*_binary.png` untuk segmentasi, serta `transforms.json` yang menyimpan metode, `crop_top_px`, `sx`, dan `sy`.
@@ -86,6 +103,23 @@ flowchart TD
 4. **Klasifikasi** memakai garis atas, batang vertikal, jarak antarkomponen, dan titik. Huruf ramping serta tanda hubung ikut dihitung supaya jarak antarsuku kata tidak tampak terlalu lebar. `notation_score` adalah skor aturan, bukan probabilitas.
 5. **Pasangan baris** tidak harus satu banding satu. Satu notasi dapat memiliki nol atau beberapa baris lirik. Lirik sebelum notasi pertama masuk `unpaired_lyrics`.
 
+### Metode: pemilihan batas dan skor berbobot
+
+Gunakan komponen terhubung 8 arah pada mask terpilih. `H` adalah median tinggi dengan kriteria ukuran Step 1, tanpa pembulatan atau nilai pengganti. Jika tidak ada karakter acuan atau pita utama, tahap ini berhenti. Urutkan kotak menurut Y atas. Mulai pita baru saat kotak berikutnya tidak lagi bertumpang tindih dengan rentang sebelumnya. **Proyeksi bukan penentu batas tunggal**: dua pita bisa bersentuhan tanpa ada baris kosong.
+
+Pita utama harus memiliki lebih banyak komponen tegak (`h ≥ 0,55H`, `w < 2,2h`) daripada bentang panjang (`w ≥ H`, `w ≥ 3h`). Di antara dua pita utama, coba semua posisi batas dengan menjumlahkan selisih biaya atas dan bawah secara kumulatif. Pilih biaya total terendah agar urutan pita tetap utuh. Biaya dasar adalah jarak vertikal dibagi `H`. Untuk bentuk lebar (`w > 0,6H`, `w ≥ 3h`), tambahkan penalti 0,5 ke sisi atas jika median tinggi `< 0,26H` dan median kepadatan `≥ 0,45`; selain itu penalti diberikan ke sisi bawah.
+
+`notation_score` dimulai dari **−2**. Setiap bukti di bawah hanya menambah skor sekali, berapa pun jumlah objeknya. Skor akhir **> 0** berarti notasi; selain itu lirik. Tidak ada OCR pada tahap ini.
+
+| Bukti | Syarat | Tambahan |
+|---|---|---:|
+| Garis atas | `w ≥ 0,65H` dan `w ≥ 3h` pada pita pendukung atas atau mulai dalam 0,3H pertama pita utama | +2,5 |
+| Batang birama | `h ≥ 1,2H` dan `w ≤ 0,27H` | +1,5 |
+| Jarak renggang | Ada sela, median sela `> 0,32H` dan kurang dari 35% sela `≤ 0,15H` | +2,5 |
+| Titik kecil | `w` dan `h` masing-masing `≤ 0,32H` di pita utama | +0,25 |
+
+Sela dihitung antara tepi kotak berturut-turut pada sumbu X, untuk karakter setinggi minimal `0,55H` atau tanda hubung (`w > 0,32H`, `w ≥ 1,5h`, bukan garis atas). Contoh: satu batang dan satu titik hanya menghasilkan `−2 + 1,5 + 0,25 = −0,25`. Bentuk ramping saja tidak cukup untuk memberi label notasi.
+
 **Keluaran di `data/segmented/<sampel>/`:** `notation_01.png`, `lyrics_01.png`, dan seterusnya. Gunakan `layout.json` untuk mengetahui pasangan dan koordinat, bukan kesamaan nomor file.
 
 **Periksa:** `data/debug/*_projection.png`, `*_components.png`, dan `*_layout.png`. Setiap piksel tinta harus masuk tepat satu potongan. Uji slur tipis lewat kepadatan kotak dan periksa bentuk pita atas: titik huruf bukan garis ketukan. Jika rentang Y komponen kedua baris benar-benar bertumpuk, pemisahan masih dapat gagal.
@@ -115,6 +149,10 @@ flowchart TD
     J --> M
 ```
 
+### Metode: Morphological Opening terarah
+
+Estimasi batas atas dan `H` dari median Y atas dan tinggi komponen dengan `h ≥ 26%` tinggi potongan dan `0,30 ≤ w/h ≤ 0,95`. Tanpa kandidat ini, estimasi berhenti. **Opening** melakukan erosi lalu dilasi dengan kernel persegi panjang searah garis. Kernel setebal satu piksel, panjangnya dibulatkan lalu dibuat ganjil, minimum 3 px. Padding hitam mencegah garis memanjang di tepi potongan. Hasil opening hanya menunjuk kandidat; validasi dan pemulihan tinta menggunakan komponen sumber.
+
 ### Garis horizontal — beam
 
 - Ukuran kernel mengikuti tinggi angka. Notebook membandingkan jumlah piksel kandidat pada faktor 0,35, 0,5, dan 0,75; deteksi menggunakan faktor 0,5.
@@ -123,11 +161,19 @@ flowchart TD
 - Jika dua tingkat menyatu, cari penyusutan lebar tinta yang bertahan beberapa baris. Abaikan tonjolan kecil induk ketika menentukan rentang X anak. Metode ini memerlukan perbedaan lebar yang terlihat.
 - Garis diproses dari atas ke bawah. Tumpang tindih X dan jarak vertikal menentukan `level`, `group_id`, dan `parent_id`. Garis kedua dapat lebih pendek daripada induknya.
 
+**Ambang utama.** Komponen utuh harus berakhir di atas badan angka, `h ≤ 0,38H`, `w ≥ 3h`, dan kepadatan `≥ 0,35`. Jika lebih tebal dari `0,25H`, jaraknya ke badan angka tidak boleh melebihi `0,6H`. Untuk bentuk bertangga, median lebar bagian atas harus minimal 75% lebar kotak; median bagian bawah minimal `0,5H` dan maksimal 72% median atas. Jika bukti pemisahan tidak cukup, komponen tebal tidak otomatis dianggap dua beam.
+
+Fragmen digabung bila rentang Y bertumpang tindih, celah X `0–0,20H`, dan beda pusat Y `≤ 0,09H`. Setelah penggabungan, lebar minimal `0,5H` dan jarak ke badan angka maksimal `H`. Anak harus lebih rendah, dengan selisih Y atas `> 0` hingga `0,35H` dan tumpang tindih minimal 75% lebar garis yang lebih pendek.
+
 ### Garis vertikal — barline
 
 - Kernel vertikal memakai faktor 0,8 dari tinggi angka. Kandidat diperiksa pada komponen asli agar kepala angka `1` tidak diabaikan.
 - Dua batang dekat dengan tinggi dan posisi serupa dapat membentuk `double`. Jika batang kanan lebih tebal dan berada di ujung isi musik, kelompok menjadi `final`. Batang terpisah menjadi `single`.
 - Kandidat yang belum meyakinkan masuk `ambiguous_vertical` dan tetap ada di salinan. Setiap batang dalam kelompok tetap memiliki kotak sendiri.
+
+**Ambang utama.** Batang selebar maksimal `0,32H` harus meliputi zona dari 15% sampai 85% tinggi badan angka. Terima jika `h ≥ 1,14H`, menonjol lebih dari `0,07H` di atas atau bawah badan, dan kepadatan `≥ 0,60`. Pengecualian kepadatan berlaku untuk batang tipis dengan `h ≥ 1,35H`, `w ≤ 0,22H`, dan luas tinta minimal `h`. Kandidat yang lolos pemeriksaan zona tetapi belum diterima disimpan sebagai ambigu jika `h ≥ 0,95H` dan kepadatan `≥ 0,50`.
+
+Pasangkan batang dengan celah hingga `0,35H`, beda Y atas hingga `0,15H`, dan beda tinggi hingga `0,20H`. Penutup memerlukan ketebalan kanan minimal 1,18 kali kiri dan jarak ke ujung isi maksimal `0,25H`. Ketebalan = luas tinta dibagi tinggi; ujung isi dihitung dari komponen setinggi minimal `0,5H`, bukan tepi gambar. `confidence` adalah kepadatan tinta, dikalikan 0,5 untuk batang ambigu; pasangan memakai nilai terendah dari dua batang.
 
 **Keluaran di `data/detected/<sampel>/<baris>/`:** `lines.json`, `beam_mask.png`, `barline_mask.png`, `combined_mask.png`, dan `without_lines.png`.
 
@@ -154,7 +200,7 @@ flowchart TD
     I --> J{Jenis titik}
     J -->|Oktaf| K[Hubungkan ke angka induk]
     J -->|Durasi| L[Cari angka sebelumnya dalam birama]
-    J -->|Noise atau unknown| M[Pertahankan piksel]
+    J -->|Noise, unknown atau kandidat tanda napas| M[Pertahankan piksel]
     K --> N[Mask titik tervalidasi]
     L --> N
     N --> O[Salinan tanpa garis dan titik musik]
@@ -167,6 +213,14 @@ flowchart TD
 
 - **Titik terpisah:** ukur luas, rasio lebar terhadap tinggi, kepadatan, ukuran relatif, dan kebulatan kontur. Kebulatan bukan syarat mutlak karena titik resolusi rendah hanya terdiri dari beberapa piksel.
 - **Titik menempel:** bandingkan tinggi komponen dengan angka di sekitar. Hitung proyeksi lokal dari ujung tonjolan menuju badan angka, lalu cari batas sempit dekat perkiraan tinggi normal. Terima pemisahan hanya jika bentuk titik, posisi horizontal, dan tinggi badan yang tersisa masuk akal. Tidak ada erosi global.
+
+### Metode: penyaringan bentuk dan pencarian leher
+
+1. **Zona angka.** Komponen yang melintasi pusat Y badan angka dan setinggi minimal `0,58H` menjadi kandidat. Perbarui `H` dan Y atas dengan median kandidat setinggi `0,80–1,12H`, lalu perhalus batas atas melalui proyeksi horizontal. Untuk angka yang miring terhadap baris, gunakan hingga empat tetangga normal terdekat dalam jarak X kurang dari `10H`. Lebar badan tersisa `> 0,95H` memicu `is_group`.
+2. **Uji bentuk titik.** Syaratnya `0,42 ≤ w/h ≤ 2`, kepadatan `≥ 0,35`, luas tinta dibagi `H²` antara `0,008` dan `0,105`, serta sisi terpanjang `≤ 0,34H`. Kebulatan `4πA/P²` memakai luas dan keliling kontur luar terbesar. Kebulatan hanya memengaruhi `confidence`: rata-rata kepadatan dan kebulatan yang dibatasi maksimum 1. Kandidat nonmusik mendapat `null`.
+3. **Tonjolan menempel.** Periksa komponen dengan `h ≥ 1,13H` dan `w ≤ 0,95H`. Dari sisi yang lebih menonjol, cari panjang potong `L` dekat `h − H` (toleransi `0,06H`, minimum 2 px, maksimum sekitar `0,34H`). Minimalkan jumlah piksel tinta pada baris potong ditambah `0,55 × abs(L − (h − H))`. Selain lolos uji bentuk, pusat tonjolan harus berjarak horizontal maksimal `0,20H` dari pusat komponen, leher maksimal 80% puncak lebar badan di dekatnya, dan tinggi tersisa `0,87–1,12H`. Jika usulan gagal, simpan sebagai `unknown` tanpa menghapus tinta.
+4. **Titik terpisah.** Cari angka bukan kelompok dengan selisih X pusat `≤ max(0,20H, lebar angka/2)`. Pilih yang paling sejajar. Pusat titik oktaf harus di luar badan dengan jarak vertikal maksimal `0,75H`. Tanpa angka sejajar, titik yang lolos uji bentuk pada Y relatif `0,58–1,12H` dari atas zona angka menjadi durasi. Angka sebelumnya harus berakhir di kiri pusat titik dan tidak terhalang birama.
+5. **Pengecualian sebelum uji bentuk.** Objek tanpa angka sejajar, `w/h < 0,5`, tinggi `0,30–0,55H`, pusat dekat atas badan (±`0,25H`) dan kurang dari `H` di kiri birama menjadi kandidat tanda napas. Bintik yang gagal uji bentuk dengan luas relatif `< 0,008` dan tidak sejajar menjadi `noise`; kegagalan lain tetap `unknown`.
 
 ### Cara membaca hubungan simbol
 
@@ -189,9 +243,9 @@ Format kotak adalah `[x, y, lebar, tinggi]`, dari sudut kiri atas. X bertambah k
 
 | Ruang koordinat | Sumber |
 |---|---|
-| Lokal | `bbox` di `lines.json` dan `dots.json`, relatif terhadap potongan notasi. |
+| Lokal | `bbox` simbol di `lines.json`, `dots.json`, `digits.json` dan token `lyrics.json`, relatif terhadap potongan masing-masing. `center_x` token dan `char_x` OCR juga lokal. |
 | Setelah preprocessing | `bbox_processed` untuk simbol. Untuk baris, `bbox` di `layout.json` sudah berada di ruang ini. |
-| Gambar asli | `bbox_original`, setelah mengembalikan skala dan offset crop. |
+| Gambar asli | `bbox_original`, setelah mengembalikan skala dan offset crop. Di Step 6, `char_x_original`, `source_x` dan `target_x` sudah berada di ruang ini. |
 
 ```text
 x_processed = x_local + x_baris
@@ -204,7 +258,7 @@ tinggi_asli = tinggi / sy
 
 Contoh: baris pertama sampel 5 dimulai pada Y = 1 di mask. Dengan skala 1 dan crop atas 8 piksel, Y lokal 20 menjadi Y asli 29. Jangan menambahkan offset crop lagi jika menggunakan `bbox_original`.
 
-ID simbol berlaku **di dalam satu baris**. Untuk menggabungkan data, cocokkan gambar dan `line_id` dahulu, lalu cocokkan ID simbol. Gunakan daftar `lines` pada `layout.json` untuk menemukan lirik yang benar.
+ID digit, titik dan garis berlaku **di dalam satu baris notasi**. ID token dan alignment berlaku **di dalam satu baris lirik**. Gunakan gambar, `line_id` dan nama berkas lirik dari `layout.json` sebelum mencocokkan ID. Dua bait pada baris notasi yang sama boleh memakai `token_001` masing-masing.
 
 ## Regresi awal dan evaluasi sampel baru
 
@@ -232,7 +286,7 @@ Dua pemeriksaan untuk setiap baris biner: `without_lines OR combined_mask` harus
 | 9 | 2 | 19 | 7 / 0 | 0 / 2 | 3 |
 | Total | 17 | 214 | 71 / 9 | 17 / 10 | 43 |
 
-Dua kandidat tanda napas dan satu bintik noise tidak termasuk 70 titik musik. Jumlah kandidat angka belum mengukur akurasi OCR. Untuk tahap berikutnya, periksa angka `0` di sampel 6, 8, dan 9, termasuk `0` di bawah beam pada baris terakhir sampel 9.
+Dua kandidat tanda napas dan satu bintik noise tidak termasuk 70 titik musik. Jumlah kandidat angka belum mengukur akurasi OCR. Periksa angka `0` di sampel 6, 8, dan 9, termasuk `0` di bawah beam pada baris terakhir sampel 9.
 
 ## Step 5A — Pengenalan angka
 
@@ -262,6 +316,29 @@ flowchart TD
 4. **Keputusan.** Pertimbangkan konsensus OCR, skor kecocokan dan margin template secara terpisah. Jika bukti lemah, terjadi konflik kuat, atau kotaknya berisi kelompok, hasil perlu diperiksa. Label uji tidak digunakan untuk mengambil keputusan.
 5. **Evaluasi.** Lihat `data/debug/recognition/evaluation/metrics.json`. Akurasi keseluruhan menyertakan keluaran kosong dalam penyebut, sedangkan `accepted_accuracy` hanya mengukur prediksi yang diterima. Matriks memakai baris acuan dan kolom prediksi, termasuk `?`. Pengukuran ini tidak menghitung angka yang hilang saat deteksi atau membuktikan akurasi pada font baru.
 
+### Metode: OCR dan template matching dengan pengujian lintas gambar
+
+Step 5A dan 5B memakai `paddleocr==3.8.0` dan `paddlepaddle==3.3.1` dari [requirements-ocr.txt](requirements-ocr.txt), CPU dua thread, MKL-DNN nonaktif. `TextRecognition` membaca potongan yang sudah tersedia, bukan mendeteksi lokasi teks. Tidak ada pelatihan ulang.
+
+- **Tiga representasi.** Grayscale mempertahankan tinta di sekitar mask yang didilasi dan memutihkan latar lain. Biner membalik `without_dots.png` agar tinta hitam. Keduanya diberi bingkai putih sekitar 15% tinggi, minimum 2 px. Versi ternormalisasi menempatkan biner dengan sisi terpanjang 38 px di tengah kanvas 48 × 48. OCR memproses tiap variasi dalam batch maksimal 32 digit.
+- **Korelasi silang ternormalisasi tanpa rata-rata (ZNCC).** Ratakan piksel kanvas menjadi vektor, kurangi rata-ratanya, lalu bagi dengan norma L2. Hasil kali titik dua vektor menjadi skor kemiripan. Ambil maksimum per kelas; `margin` adalah selisih kelas terbaik dan kedua, atau 0 jika hanya satu kelas tersedia. Ini bukan selisih dua contoh dari kelas yang sama.
+- **Leave-one-image-out.** Bank template hanya berisi kandidat tunggal berlabel dari gambar lain. Tanpa contoh tersebut, Step 5A berhenti, bukan beralih diam-diam ke OCR saja. Jika `data/annotations/<sampel>.json` tersedia, ID dan labelnya harus cocok dengan seluruh kandidat. Label gambar yang sedang diuji tidak menentukan prediksinya.
+
+### Urutan keputusan hybrid
+
+Setelah membuang spasi tepi, hanya satu karakter `0`–`7` dengan skor OCR `≥ 0,80` yang memberi suara. Dua atau tiga suara sama membentuk konsensus. Template kuat berarti `similarity ≥ 0,78` **dan** `margin ≥ 0,10`. Terapkan kondisi pertama yang cocok:
+
+| Kondisi | `decision` | Hasil |
+|---|---|---|
+| `is_group` aktif | `group` | `null`, periksa pemisahan |
+| Konsensus berbeda dari template dan margin template `≥ 0,06` | `conflict` | `null`, periksa konflik |
+| Konsensus berbeda, margin template `< 0,06` | `ocr_consensus` | Ambil konsensus |
+| Ada suara untuk kelas template dan `similarity ≥ 0,55` | `agreement` | Ambil kelas template |
+| Template kuat | `template_margin` | Ambil kelas template |
+| Selain itu | `insufficient_evidence` | `null`, periksa bukti |
+
+`null` memicu `needs_review`; angka `"0"` tetap sah. Skor OCR dan kemiripan template tidak dibandingkan langsung. Metrik tiap varian PaddleOCR menilai hasil valid sebelum ambang pemungutan suara, sedangkan metrik hybrid memakai keputusan akhir.
+
 **Keluaran:** `data/recognized/<sampel>/<baris>/digits.json` menyimpan keputusan, prediksi masing-masing metode, dan metadata digit tahap 4. Periksa `data/debug/recognition/evaluation/digits.png` untuk membandingkan hasil dengan acuan.
 
 ## Step 5B — Pengenalan lirik
@@ -288,13 +365,92 @@ flowchart TD
 3. **Lokalisasi.** `return_word_box=True` memberikan indeks waktu karakter, bukan kotak presisi. Petakan ke X lokal dengan memperhitungkan padding dan pelebaran. Gunakan goresan pendek di tengah tinggi baris sebagai batas tanda hubung. Untuk batas lain, cari pemisah dengan sedikit tinta di antara karakter bersebelahan, lalu rapatkan kotak ke tinta. Simpan `bbox`, `bbox_processed`, `bbox_original` dan `center_x` lokal. `syllable` berarti segmen visual: `Engkau` tetap satu segmen bila tidak ada pemisah. Belum ada hubungan ke digit.
 4. **Evaluasi.** Bandingkan teks dengan `data/annotations/lyrics.json` sesudah prediksi. CER menghitung total substitusi, sisipan, dan penghapusan dibagi panjang acuan. Ukur kecocokan pusat X secara berurutan dalam toleransi ¼ tinggi baris tanpa mensyaratkan ejaan benar. `missing` dan `unscored` tidak masuk CER.
 
+### Metode: posisi CTC, proyeksi vertikal dan jarak edit
+
+- **Pembentukan crop.** Di sini `H` adalah tinggi potongan lirik. Rentang X aktif berasal dari komponen setinggi minimal `0,32H` atau dengan tepi bawah mencapai `0,45H`. Aturan ini hanya menentukan bentang crop; tinta di dalamnya tidak dihapus. Tambahkan bingkai putih `p = max(2, round(0,16H))`.
+- **CTC (Connectionist Temporal Classification).** Decoder memberikan indeks waktu untuk tiap karakter hasil baca. Untuk indeks `t`, panjang efektif `T` dan lebar crop berbingkai sebelum pelebaran `W`, gunakan `x_lokal = x_kiri − p + (t + 0,5) × W / T`. Satu crop per panggilan menjaga skala ini. Titik tersebut adalah perkiraan lokasi karakter, bukan batas tinta.
+- **Batas token.** Pisahkan deret huruf dari karakter nonspasi lainnya. Untuk `-`, cari rentang selebar `0,12–0,55H` yang tintanya hanya ada di pita tengah 30–72% tinggi baris dan pusatnya berjarak kurang dari `0,4H` dari prediksi CTC. Untuk batas lain, minimalkan jarak ke titik tengah dua karakter ditambah dua kali jumlah tinta yang lebih kecil pada dua kolom di sisi batas. Rapatkan kotak dengan `boundingRect`. Tanpa tinta, koordinat tetap `null`.
+- **Review.** `empty` untuk hasil kosong, `ocr_disagreement` jika teks ternormalisasi berbeda, `weak_crop` bila bagian terpilih kosong atau skornya `< 0,90`, `missing_ink` bila kotak kosong, dan `check_symbol` bila simbol nonhuruf lebih tinggi dari `0,45H`. `crop_confidence` berasal dari satu potongan OCR, bukan peluang kebenaran token.
+- **Evaluasi.** Jarak Levenshtein dihitung per baris, lalu dijumlahkan sebelum dibagi total karakter acuan. Kapitalisasi dipertahankan; spasi di sekitar tanda hubung dihapus dan spasi setelah tanda baca diseragamkan. `segment_edits` membandingkan urutan segmen huruf, `punctuation_edits` membandingkan urutan tanda baca selain tanda hubung, dan `hyphen_count_error` hanya mengukur selisih absolut jumlah tanda hubung per baris, bukan posisinya. `centers_matched` memasangkan pusat dari kiri ke kanan tanpa memakai satu pusat acuan dua kali; bukan ukuran tumpang tindih kotak.
+
 **Keluaran:** `data/recognized/<sampel>/lyrics_XX/lyrics.json`, `data/debug/recognition/lyrics/<sampel>/lyrics_XX/overlay.png` dan `data/debug/recognition/evaluation/lyrics_metrics.json`.
 
+## Step 6 — Penyelarasan not dan lirik
+
+[Notebook 06](notebooks/06_lyric_alignment.ipynb) menggunakan **Monotonic Alignment** dengan **Dynamic Programming (DP)**. Tidak diperlukan model baru. Lihat [README](README.md) untuk membaca warna dan ID keluaran.
+
+```mermaid
+flowchart TD
+    A[Layout dan koordinat asli] --> B[Pasangkan baris per bait]
+    C[Digit, birama dan titik durasi] --> B
+    D[Token lirik dan posisi karakter CTC] --> B
+    B --> E[Hitung biaya segmen dan kelompok not berurutan]
+    E --> F[Monotonic Alignment: cari jalur biaya minimum dengan DP]
+    F --> G[Bandingkan jalur alternatif]
+    G --> H[Usulan pemenggalan dan tanda review]
+    H --> I[Alignment JSON dan overlay]
+    I --> J[Evaluasi relasi per baris]
+    K[Anotasi manual] --> J
+```
+
+### Metode: Monotonic Alignment
+
+**Monoton** berarti pasangan harus mempertahankan urutan dari kiri ke kanan. Setelah suatu segmen mendapat satu atau beberapa not, segmen berikutnya hanya boleh memakai not di sebelah kanan kelompok tersebut. Pasangan tidak bisa bersilangan dan satu not tidak bisa dipakai dua kali dalam bait yang sama.
+
+Contohnya, pada baris pertama sampel 6, `Be` mendapat not pertama, `ri` mendapat not kedua dan ketiga, lalu `kan` mendapat not keempat. Jika setiap segmen hanya mengambil satu not terdekat, not ketiga bisa kehilangan pasangan. DP membandingkan biaya total berbagai susunan untuk seluruh baris, bukan hanya jarak ke segmen saat ini.
+
+### Cara DP memilih pasangan
+
+`D[i, j]` menyimpan biaya minimum setelah memproses `i` digit dan `j` segmen lirik. Mulai dari `D[0, 0] = 0`. Dari setiap posisi, pertimbangkan tiga langkah:
+
+| Langkah | Posisi berikutnya | Tambahan biaya |
+| --- | --- | --- |
+| Lewati satu digit | `(i+1, j)` | 1,15 untuk not; 0 untuk istirahat |
+| Lewati satu segmen lirik | `(i, j+1)` | 1,25 |
+| Pasangkan satu segmen dengan `k` not berurutan | `(i+k, j+1)` | Biaya geometri kelompok, dengan `k ≥ 1` dan tanpa istirahat |
+
+Jika beberapa jalur mencapai posisi yang sama, simpan biaya terendah dan langkah asalnya. Setelah semua digit dan segmen diproses, telusuri langkah asal dari posisi akhir untuk mendapatkan pasangan terpilih. Perhitungan dari arah sebaliknya membantu mencari jalur alternatif terbaik untuk setiap segmen.
+
+### Biaya geometri satu kelompok
+
+Gunakan satuan `S` sebesar nilai terbesar antara median tinggi digit dan median jarak pusat digit bertetangga. Jika hanya ada satu digit, gunakan tingginya. Untuk segmen dengan tepi kiri `x` dan lebar `w`, misalkan `a` dan `b` pusat X not pertama dan terakhir, serta `d` lebar not pertama.
+
+- Jarak awal `A = abs(a − (x + min(w, d)/2)) / S`.
+- Jarak tengah `M = abs((a + b)/2 − (x + w/2)) / S`.
+- Biaya dasar `min(M + 0,35A ; A + 0,15M)`. Jika suku pertama lebih kecil, `target_x = (a + b)/2`; selain itu `target_x = a`.
+- Setiap not lanjutan dengan pusat `z` menambah `0,22 + 0,14 × max(0, z − (x + w)) / S`. Ini mencegah pengelompokan panjang hanya karena titik awalnya cocok.
+
+Pusat not pertama harus berada dari `x − 1,5S` sampai `x + w + S`. Not lanjutan tidak boleh melewati tepi kanan segmen lebih dari `3S`. Segmen tanpa kotak hanya bisa dilewati. Digit `null` tetap menjadi kandidat dengan peringatan `digit_uncertain`, bukan istirahat.
+
+### Masukan, biaya, dan evaluasi
+
+1. **Pasangan baris.** Ikuti `layout.json`, bukan nomor berkas. Gunakan `bbox_original` dan pulihkan X karakter sesuai skala. Setiap bait berdiri sendiri. Baris tanpa notasi masuk `unpaired_lyrics`, baris instrumental tetap disimpan. Hanya segmen huruf menjadi kandidat; tanda hubung dan tanda baca tetap ada di `tokens`.
+2. **Geometri.** Bandingkan posisi awal segmen dengan not pertama serta pusat segmen dengan pusat rentang not. Normalisasi jarak dengan median sela not atau tinggi digit, mana yang lebih besar. Tambahkan biaya untuk not lanjutan, terutama di luar kotak teks. Pilih jangkar pertama atau tengah sebagai `target_x`. Garis ketukan bukan batas wajib.
+3. **Simbol musik.** Istirahat `0` memutus kelompok. Titik durasi hanya disimpan sebagai referensi pada digit sebelumnya. Kelompok boleh melintasi garis birama, tetapi perlu diperiksa.
+4. **Pemeriksaan.** `margin` mengukur tambahan biaya jalur terbaik yang memasangkan segmen secara berbeda. Tandai margin di bawah 0,25, biaya di atas 0,85, OCR lemah, kelompok lintas birama, atau usulan pemenggalan. `many_to_one` belum tentu melisma. Bila jumlah inti vokal sesuai jumlah not, gunakan posisi karakter terdekat dengan sela not untuk mengusulkan batas tanpa memecah digraf. Simpan usulan terpisah dari teks asli. Slur dan triplet baru ditafsirkan pada tahap 7.
+5. **Evaluasi.** Setelah prediksi, bandingkan relasi digit–segmen dengan `data/annotations/alignment.json`. Kelompok hanya benar jika semua ID cocok. Ukur melisma terpisah dari segmen tanpa pemisah. Baris acuan yang hilang dan baris tanpa label dilaporkan terpisah.
+
+### Membaca hasil dan batas evaluasi
+
+`split_candidates` hanya dibuat untuk kelompok beberapa not dengan jumlah deret vokal `a/i/u/e/o` sama dengan jumlah not. Utamakan batas di antara konsonan tanpa membelah `ng`, `ny`, `kh`, atau `sy`, lalu pilih sela karakter terdekat dengan titik tengah not bertetangga. Ini usulan geometris, bukan pemenggalan baku. Overlay menunjuk pusat teks **sumber**, bukan hasil render di `target_x`.
+
+`unmatched_digit_ids` tidak memasukkan `rest_ids`. `unmatched_lyric_ids` hanya menghitung segmen huruf. Satu bait bisa perlu review karena peringatan OCR baris meski setiap pasangan diterima. `link_precision` membagi relasi benar dengan relasi prediksi, `link_recall` dengan relasi acuan. Relasi memakai nomor digit dan urutan segmen, bukan ejaan. `melisma_accuracy` mengecualikan segmen `compound` yang ditandai manual. Skor tersebut tidak menguji apakah algoritma dapat membedakan melisma dari kata tanpa pemisah.
+
+**Keluaran:** `data/aligned/<sampel>/alignment.json`, `data/debug/alignment/<sampel>/overlay.png` dan `data/debug/alignment/evaluation/metrics.json`.
+
+## Acuan regresi pengenalan dan penyelarasan
+
+Sembilan gambar yang sama dipakai untuk menyetel aturan dan memeriksa hasil. Angka di bawah bukan estimasi akurasi pada gambar baru. Bila segmentasi, skala, atau urutan kandidat berubah, tinjau ulang anotasi sebelum membandingkan metrik.
+
+| Tahap | Hasil pada 17 baris | Berkas di `data/debug/` |
+|---|---|---|
+| 5A | Template 212/214; masing-masing varian PaddleOCR dan hybrid 214/214 digit benar | `recognition/evaluation/metrics.json` |
+| 5B | CER pilihan 0% untuk 634 karakter acuan; 185/185 pusat sesuai toleransi; 4 baris perlu review | `recognition/evaluation/lyrics_metrics.json` |
+| 6 | 209/209 relasi; 23/23 kelompok banyak not termasuk 17 melisma acuan; 5/5 istirahat dikecualikan; 16 pasangan perlu review | `alignment/evaluation/metrics.json` |
+
+Untuk sampel baru, tambahkan `data/sample/sampelN.png`, periksa crop dan jalankan tahap yang diperlukan. Pertahankan gambar berlabel lain untuk template 5A. Periksa overlay sebelum membaca skor: komponen yang tidak terdeteksi tidak otomatis menjadi kesalahan OCR. Lihat `missing` dan `unscored` pada evaluasi 5B dan 6. Simpan gambar uji independen di luar proses penyetelan aturan.
+
 ## Rencana berikutnya — belum diimplementasikan
-
-### Step 6 — Penyelarasan not dan lirik
-
-Urutkan kandidat berdasarkan X, lalu cocokkan suku kata dengan not tanpa menukar urutan. Izinkan satu suku kata menaungi beberapa not. Titik durasi dan garis birama tidak mendapat suku kata baru.
 
 ### Step 7 — Slur dan triplet
 

@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 5B, pengenalan angka dan lirik beserta koordinat. Penyelarasan lirik ke not dan encoder Parnumation belum diimplementasikan.
+**Status:** tahap 6, penyelarasan not dan lirik berdasarkan koordinat. Interpretasi slur dan triplet serta encoder Parnumation belum diimplementasikan.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -47,7 +47,7 @@ Gunakan Python 3.11 dan kernel terpisah karena PaddleOCR membawa OpenCV contrib 
 
 Sesudah menjalankan tahap 1–4, buka [05a_digit_recognition.ipynb](notebooks/05a_digit_recognition.ipynb) melalui Jupyter di `.venv`, pilih **Python (notation OCR)** dan **Run All**. Model resmi `en_PP-OCRv5_mobile_rec` diunduh pada penggunaan pertama; inferensi memakai CPU lokal.
 
-- `data/annotations/<sampel>.json` menyimpan label visual per baris dan ID kandidat. Jika segmentasi berubah, periksa kembali urutannya. Template dibentuk di memori dari crop berlabel milik gambar lain. Gambar tanpa anotasi tetap bisa diprediksi.
+- `data/annotations/<sampel>.json` menyimpan label visual per baris dan ID kandidat. Jika segmentasi berubah, periksa kembali urutannya. Gambar baru tidak harus berlabel, tetapi setiap gambar uji memerlukan contoh digit tunggal berlabel dari gambar lain yang ikut diproses. Pertahankan sampel acuan beserta anotasinya saat menambahkan gambar.
 - `data/recognized/<sampel>/<baris>/digits.json` mempertahankan kotak, ID titik oktaf, dan beam dari tahap 4. `value: null` dan `needs_review: true` meminta pemeriksaan manual. `"0"` adalah nilai sah.
 - `data/debug/recognition/digits/` berisi crop dan overlay. `data/debug/recognition/evaluation/` berisi `digits.png` (acuan / hasil), matriks kebingungan tiap metode, dan `metrics.json` dengan rincian per kelas serta per gambar.
 
@@ -59,6 +59,15 @@ Setelah tahap 1–2, buka [05b_lyric_recognition.ipynb](notebooks/05b_lyric_reco
 - `data/debug/recognition/lyrics/<sampel>/lyrics_XX/overlay.png`: biru untuk segmen huruf, jingga tanda hubung, ungu tanda baca. Periksa judul merah dan `review_reasons`. Skor OCR berlaku untuk crop, bukan setiap huruf.
 - `data/annotations/lyrics.json` berisi teks dan perkiraan pusat X lokal segmen huruf pada 17 baris acuan. Jika crop atau skala berubah, periksa ulang koordinatnya. Gambar tanpa label tetap diproses.
 - `data/debug/recognition/evaluation/lyrics_metrics.json` membandingkan CER baris dan kelompok serta mencatat kesalahan segmen, tanda baca, jumlah tanda hubung, dan kecocokan posisi. Sembilan sampel ini untuk regresi, bukan uji independen.
+
+## Menjalankan tahap 6 — penyelarasan not dan lirik
+
+Setelah tahap 1–5B, buka [06_lyric_alignment.ipynb](notebooks/06_lyric_alignment.ipynb), kembali ke kernel `.venv` dan pilih **Run All**. Tahap ini menggunakan hasil OCR yang sudah tersimpan.
+
+- `data/aligned/<sampel>/alignment.json`: pilih `lines[]`, lalu `lyrics[]` per bait. Setiap entri `alignments[]` merujuk `digit_ids` pada baris notasi tersebut dan `lyric_id` pada bait tersebut. `source_x` adalah pusat segmen dan `target_x` adalah jangkar horizontal yang disarankan, keduanya dalam piksel gambar asli. `split_candidates` tidak mengubah teks.
+- `data/debug/alignment/<sampel>/overlay.png`: hijau untuk pasangan tunggal, ungu untuk beberapa not, jingga untuk pemeriksaan, abu-abu untuk istirahat, merah untuk elemen tanpa pasangan. Periksa juga `ocr_review_reasons` per bait; peringatan OCR baris tidak otomatis berlaku pada semua pasangan.
+- `data/annotations/alignment.json`: `groups` mengikuti urutan segmen huruf tanpa tanda baca. Setiap daftar berisi nomor digit dari kiri mulai 1, termasuk istirahat dalam penomoran. `rests` berisi nomor digit istirahat. `compound` berisi nomor segmen dengan beberapa suku kata tanpa pemisah, mulai 1. Periksa kembali label bila segmentasi berubah.
+- `data/debug/alignment/evaluation/metrics.json`: presisi dan cakupan pasangan, kelompok yang tepat seluruhnya, pengecualian istirahat dan rincian kesalahan per baris. Akurasi melisma mengukur pasangan pada kelompok acuan, bukan pengenalan slur. Sampel tanpa anotasi tetap menghasilkan JSON dan overlay.
 
 ## Keputusan utama
 
@@ -126,48 +135,44 @@ Pada evaluasi terpisah pertama, titik huruf `i` dalam `mi.` memicu label notasi.
 
 ## Alur pemrosesan
 
+Panah penuh menunjukkan tahap yang dapat dijalankan. Panah putus-putus menunjukkan rencana. [FLOW.md](FLOW.md) menjelaskan metode, parameter, keputusan, dan batas evaluasi tiap tahap.
+
 ```mermaid
 flowchart TD
-    A[Gambar asli] --> B[Preprocessing OpenCV]
-    B --> C[Segmentasi tata letak]
-    C --> D[Area not]
-    C --> E[Area lirik]
-    D --> F[Garis, titik, kurva, triplet]
-    D --> G[OCR angka]
-    F --> H[Analisis spasial notasi]
-    G --> H
-    E --> I[OCR lirik dan posisi suku kata]
-    H --> J[Penyelarasan lirik]
-    I --> J
-    J --> K[Struktur partitur / JSON]
-    K --> L[Encoder Parnumation]
-    L --> M[Teks, preview, dan ekspor]
-    K --> M
+    A[1. Preprocessing] --> B[2. Segmentasi baris]
+    B --> C[3. Garis ketukan dan birama]
+    C --> D[4. Titik dan kandidat angka]
+    D --> E[5A. OCR angka dan template]
+    B --> F[5B. OCR lirik dan posisi token]
+    C --> G[6. Penyelarasan not dan lirik]
+    D --> G
+    E --> G
+    F --> G
+    G -.-> H[7. Slur dan triplet]
+    H -.-> I[8. Encoder Parnumation]
+    I -.-> J[9. Pratinjau dan ekspor]
 ```
 
 ### 1. Preprocessing dan segmentasi
 
-1. Simpan gambar asli (`original`). Buat versi grayscale, koreksi kemiringan bila perlu, lalu bandingkan Otsu dan adaptive threshold. Kurangi noise secara hati-hati agar titik oktaf dan garis tipis tidak hilang.
-2. Estimasikan tinggi angka dari komponen yang dominan di area not. Gunakan ukuran relatif terhadap tinggi tersebut untuk normalisasi skala, kernel morfologi, dan toleransi jarak. Catat transformasi resize, rotasi, dan crop.
-3. Simpan `binary` untuk analisis bentuk, `line_mask` untuk garis, `dot_mask` untuk kandidat titik, dan `ocr_image` untuk OCR. Jangan menghapus simbol dari gambar sumber. Bandingkan hasil OCR sebelum dan sesudah pembersihan.
-4. Hitung proyeksi horizontal: jumlah piksel foreground pada setiap koordinat Y. Kelompokkan pita berdekatan menggunakan jarak relatif terhadap tinggi angka. Gabungkan garis ketukan dan titik oktaf dengan baris induknya, bukan sebagai baris baru. Bedakan baris angka dan lirik dari bentuk komponen serta hasil OCR, lalu pasangkan berdasarkan posisi vertikal.
+Tahap 1 menyimpan grayscale setelah crop serta mask biner setelah resize. Transformasi yang dicatat hanya crop atas dan skala, tanpa koreksi kemiringan. Tahap 2 memakai komponen terhubung dan skor geometri, bukan OCR. Proyeksi horizontal membantu memeriksa cakupan tinta. Tahap 3–4 hanya memodifikasi salinan baris notasi; tahap 5B membaca baris lirik langsung dari tahap 2 dan grayscale tahap 1.
 
 ### 2. Deteksi dan pengenalan elemen
 
 | Elemen | Metode awal | Keputusan berdasarkan posisi |
 | --- | --- | --- |
-| Angka 0–7 | PaddleOCR pada area not | Pisahkan angka rapat menjadi not individual; pertahankan kotak per digit. |
-| Lirik | PaddleOCR pada area lirik | Ambil posisi karakter atau segmen suku kata, bukan hanya kotak satu baris. |
+| Angka 0–7 | PaddleOCR dan korelasi template lintas gambar | Kandidat yang diduga berisi beberapa digit ditahan untuk review, bukan dipaksa menjadi satu angka. |
+| Lirik | PaddleOCR, posisi CTC dan proyeksi tinta | Pisahkan segmen huruf, tanda hubung, dan tanda baca; simpan kotak masing-masing. |
 | Garis ketukan | Morfologi horizontal | Ukur tumpang tindih rentang X garis dengan angka dan titik durasi di bawahnya. Simpan setiap tingkat beserta rentangnya. |
 | Garis birama | Morfologi vertikal | Kelompokkan garis yang berdampingan; bedakan penutup dari angka `1` berdasarkan tinggi, bentuk, dan konteks. |
 | Titik oktaf | Komponen terhubung | Cari titik di atas atau bawah angka dengan pusat X yang berdekatan. |
 | Titik durasi | Komponen terhubung | Cari titik di sisi angka, dekat bagian bawah baris angka. Jangan hitung sebagai suku kata baru. |
-| Slur/tie | Kontur dan analisis kelengkungan | Hubungkan ujung kurva dengan not terdekat, termasuk lintas birama. |
-| Triplet | OCR dan geometri | Cari penanda `3` di atas kelompok beserta garis atau kurungnya. |
+| Slur/tie (rencana) | Kontur dan analisis kelengkungan | Hubungkan ujung kurva dengan not terdekat, termasuk lintas birama. |
+| Triplet (rencana) | OCR dan geometri | Cari penanda `3` di atas kelompok beserta garis atau kurungnya. |
 
 Fungsi OpenCV yang relevan: `cv2.getStructuringElement()`, `cv2.morphologyEx()`, `cv2.findContours()`, dan `cv2.connectedComponentsWithStats()`. Saring kandidat titik berdasarkan luas dan rasio lebar terhadap tinggi, lalu tentukan maknanya dari posisi. Periksa juga kemungkinan tanda baca lirik dan noise.
 
-PaddleOCR menjadi pembanding awal untuk angka. Jika kesalahan digit masih tinggi, bandingkan dengan classifier khusus angka 0–7 pada potongan yang sudah diberi label. Evaluasi pemisahan digit secara terpisah: classifier satu angka tidak menyelesaikan masalah dua angka yang masih tergabung dalam satu kotak.
+Evaluasi pengenalan digit hanya mencakup kandidat beranotasi. Periksa juga overlay tahap 4: digit yang hilang atau menyatu tidak bisa dinilai dari akurasi OCR saja.
 
 ### 3. Koordinat dan hubungan simbol
 
@@ -196,13 +201,11 @@ Simpan ID unik, jenis, nilai bila ada, posisi dan skor keyakinan bila tersedia. 
 
 ### 4. Menempatkan suku kata di bawah not
 
-1. Urutkan not dan segmen lirik dari kiri ke kanan dalam setiap pasangan baris. Keluarkan garis birama, titik durasi, dan angka penanda triplet dari daftar not yang akan diberi lirik.
-2. Pisahkan lirik menggunakan tanda hubung, spasi, dan posisi karakter. Pertahankan tanda baca dan teks asli untuk ekspor. Jika PaddleOCR hanya memberikan kotak satu baris, lakukan segmentasi tambahan. Jangan membagi lebar baris secara rata karena lebar huruf berbeda.
-3. Hitung posisi horizontal suku kata dan kandidat not atau kelompok not. Bandingkan titik tengah dan awal kelompok, karena lirik bisa berada di tengah kelompok atau di bawah not pertama.
-4. Gunakan *monotonic alignment* dengan dynamic programming: cari pasangan dengan biaya total terendah tanpa menukar urutan suku kata. Gunakan jarak horizontal yang dinormalisasi, beri penalti untuk elemen tak berpasangan, dan izinkan satu suku kata mencakup beberapa not berturut-turut. Lengkungan menjadi petunjuk tambahan, bukan aturan mutlak. Garis ketukan saja tidak menentukan pembagian suku kata.
-5. Tampilkan hubungan yang meragukan untuk koreksi. Saat merender, tempatkan not dan lirik pada dua posisi Y berbeda dengan acuan X bersama. Ukur lebar teks menggunakan font tujuan dan cek benturan dengan suku kata di sebelahnya.
+Tahap 6 memakai **Monotonic Alignment dengan Dynamic Programming**. Setiap bait diproses dari kiri ke kanan. Satu segmen boleh berhubungan dengan beberapa not berturutan. Angka `0` memutus kelompok, sedangkan titik durasi dan garis birama tidak menerima lirik. Garis penghubung pada overlay memperlihatkan posisi yang terbaca dari gambar; `target_x` menyimpan saran posisi untuk render nanti.
 
-### 5. Encoder dan keluaran
+Tahap ini belum memakai slur atau triplet untuk mengoreksi hubungan. Pengukuran lebar karakter dengan font tujuan dan pemeriksaan benturan teks juga belum dilakukan.
+
+### 5. Encoder dan keluaran (rencana)
 
 Buat encoder berbasis aturan setelah struktur musik terbentuk. Kumpulkan contoh gambar beserta kode Parnumation yang benar untuk angka, oktaf, titik durasi, ketukan bertingkat, birama, slur/tie, dan triplet. Periksa hasil render memakai font sebenarnya. Jangan menebak aturan kode hanya dari `j5j 5`.
 
@@ -231,6 +234,7 @@ notation_detection/
 │   ├── detected/        # Garis, titik, kandidat angka, mask, dan salinan per baris notasi
 │   ├── annotations/     # Label visual per gambar untuk template dan evaluasi
 │   ├── recognized/      # Prediksi angka dan lirik per baris
+│   ├── aligned/         # Hubungan not dan lirik per gambar
 │   ├── debug/           # Overlay deteksi dan hubungan simbol
 │   └── output/          # Hasil ekspor
 ├── src/notation_detection/
