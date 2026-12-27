@@ -1,5 +1,6 @@
 # Lingkungan Python dan konfigurasi lokal
 .venv/
+.venv-ocr/
 venv/
 .env
 .env.*
@@ -25,6 +26,8 @@ htmlcov/
 /data/processed/
 /data/segmented/
 /data/detected/
+/data/recognized/
+/.paddlex/
 /data/debug/
 /data/output/
 /data/train/

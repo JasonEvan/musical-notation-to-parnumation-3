@@ -1,8 +1,8 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–4 sudah berjalan di notebook.** Hasil terakhir berupa lokasi kandidat angka, garis, titik, dan hubungan antarsimbol. Angka dan lirik belum dibaca. Tahap 5–9 di bagian akhir adalah rencana, bukan fitur yang sudah tersedia.
+**Tahap 1–5A sudah tersedia di notebook.** Hasil terakhir berupa prediksi nilai angka beserta posisi, titik, dan hubungan dengan garis. Tahap 5B–9 masih berupa rencana.
 
-Jalankan notebook sesuai urutan dengan **Run All** memakai kernel `.venv`. Jika parameter tahap awal berubah, jalankan ulang semua tahap setelahnya agar gambar dan koordinat tetap cocok. Lihat [README](README.md) untuk penyiapan lingkungan dan contoh gambar.
+Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4 dan **Python (notation OCR)** untuk 5A. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
 ## Peta alur
 
@@ -12,8 +12,9 @@ flowchart TD
     B --> C[2. Segmentasi baris]
     C -->|Notasi| D[3. Deteksi garis]
     D -->|Salinan tanpa garis| E[4. Deteksi titik dan lokasi angka]
-    E -.->|Kandidat angka| F[5. Pengenalan angka dan lirik]
-    C -.->|Baris lirik| F
+    E -->|Kandidat angka| F[5A. Pengenalan angka]
+    C -.->|Baris lirik| L[5B. Pengenalan lirik]
+    L -.-> G
     D -.->|Kelompok ketukan dan birama| G[6. Penyelarasan not dan lirik]
     E -.->|Oktaf dan titik durasi| G
     F -.-> G
@@ -233,11 +234,41 @@ Dua pemeriksaan untuk setiap baris biner: `without_lines OR combined_mask` harus
 
 Dua kandidat tanda napas dan satu bintik noise tidak termasuk 70 titik musik. Jumlah kandidat angka belum mengukur akurasi OCR. Untuk tahap berikutnya, periksa angka `0` di sampel 6, 8, dan 9, termasuk `0` di bawah beam pada baris terakhir sampel 9.
 
+## Step 5A — Pengenalan angka
+
+[05a_digit_recognition.ipynb](notebooks/05a_digit_recognition.ipynb) · **Masukan:** kandidat `dots.json`, `without_dots.png`, grayscale tahap 1, dan anotasi visual `data/annotations/`.
+
+```mermaid
+flowchart TD
+    A[Kotak kandidat Step 4] --> B[Crop grayscale dan biner]
+    B --> C[Padding dan normalisasi proporsional]
+    C --> D[PaddleOCR pada tiga representasi]
+    C --> E[Korelasi template 48 x 48]
+    F[Label dari gambar lain] --> E
+    D --> G[Validasi 0 sampai 7 dan konsensus]
+    E --> H[Skor terbaik dan margin antarkelas]
+    G --> I[Keputusan atau review]
+    H --> I
+    I --> J[digits.json]
+    I --> K[Evaluasi]
+    D --> K
+    E --> K
+    L[Label gambar uji] --> K
+```
+
+1. **Ekstraksi.** Gunakan kotak lokal untuk mask dan kotak asli dikurangi offset crop untuk grayscale. Pertahankan proporsi saat memasukkan digit ke kanvas putih.
+2. **Template lintas sampel.** Setiap gambar bergantian menjadi gambar uji. Semua baris gambar tersebut dikeluarkan dari bank template. Korelasi piksel ternormalisasi menentukan kandidat terbaik per kelas dan margin antara dua kelas teratas.
+3. **PaddleOCR.** Gunakan model `en_PP-OCRv5_mobile_rec` melalui `TextRecognition` pada CPU. Model diunduh otomatis saat pertama kali digunakan. Karena kotak digit sudah tersedia dari tahap 4, model hanya membaca setiap potongan tanpa mendeteksi ulang teks. Bandingkan tiga masukan: grayscale, biner asli, dan biner ternormalisasi. Simpan teks mentah serta confidence. Huruf dan keluaran di luar 0–7 tidak dipaksa menjadi angka.
+4. **Keputusan.** Pertimbangkan konsensus OCR, skor kecocokan dan margin template secara terpisah. Jika bukti lemah, terjadi konflik kuat, atau kotaknya berisi kelompok, hasil perlu diperiksa. Label uji tidak digunakan untuk mengambil keputusan.
+5. **Evaluasi.** Lihat `data/debug/recognition/evaluation/metrics.json`. Akurasi keseluruhan menyertakan keluaran kosong dalam penyebut, sedangkan `accepted_accuracy` hanya mengukur prediksi yang diterima. Matriks memakai baris acuan dan kolom prediksi, termasuk `?`. Pengukuran ini tidak menghitung angka yang hilang saat deteksi atau membuktikan akurasi pada font baru.
+
+**Keluaran:** `data/recognized/<sampel>/<baris>/digits.json` menyimpan keputusan, prediksi masing-masing metode, dan metadata digit tahap 4. Periksa `data/debug/recognition/evaluation/digits.png` untuk membandingkan hasil dengan acuan.
+
 ## Rencana berikutnya — belum diimplementasikan
 
-### Step 5 — Pengenalan angka dan lirik
+### Step 5B — Pengenalan lirik
 
-Uji PaddleOCR pada kandidat angka dan baris lirik secara terpisah. Bandingkan potongan grayscale dengan hasil pembersihan. Simpan nilai, posisi, dan tingkat keyakinan; bedakan kesalahan pembacaan dari kesalahan pemisahan digit. Untuk lirik, diperlukan posisi karakter atau suku kata, bukan hanya satu kotak per baris.
+Uji PaddleOCR pada baris lirik. Diperlukan posisi karakter atau suku kata, bukan hanya satu kotak per baris.
 
 ### Step 6 — Penyelarasan not dan lirik
 

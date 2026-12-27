@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 4, eksperimen deteksi titik dan lokasi angka. OCR dan encoder belum diimplementasikan. Arti kode Parnumation untuk setiap simbol masih perlu diverifikasi dengan font dan contoh pasangan gambar–teks yang benar.
+**Status:** tahap 5A, pengenalan angka 0–7. Pengenalan lirik (5B) dan encoder Parnumation belum diimplementasikan.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -34,6 +34,22 @@ Di `data/detected/<sampel>/<baris>/`, `lines.json` menyimpan kelompok garis, set
 Setelah deteksi garis, pilih **Run All** di [notebook deteksi titik](notebooks/04_dot_detection.ipynb). Buka `data/debug/dot_detection/<sampel>/*_overlay.png`: biru untuk oktaf atas, hijau untuk oktaf bawah, jingga untuk durasi, dan merah untuk kandidat yang tidak dipakai. Periksa juga `*_attached.png` untuk membandingkan angka asli, batas titik yang menempel, dan hasil pemisahan.
 
 Di `data/detected/<sampel>/<baris>/`, `dots.json` memuat kandidat angka (`value` masih kosong), titik, posisi, dan referensi ke beam tahap 3. `digit_id` menghubungkan oktaf ke angka; `previous_digit_id` menunjukkan angka sebelumnya untuk titik durasi dalam birama yang sama. `dot_mask.png` menggabungkan `octave_mask.png` dan `duration_mask.png`. Hanya titik yang diterima dihapus dari salinan `without_dots.png`; kandidat `noise` dan `unknown` tetap tersedia untuk diperiksa.
+
+## Menjalankan tahap 5A — pengenalan angka
+
+Gunakan Python 3.11 dan kernel terpisah karena PaddleOCR membawa OpenCV contrib yang berbeda dari OpenCV tahap 1–4. Dari root proyek, lakukan setup berikut sekali saja jika kernel belum ada:
+
+```bash
+.venv/bin/python -m venv .venv-ocr
+.venv-ocr/bin/python -m pip install -r requirements-ocr.txt
+.venv-ocr/bin/python -m ipykernel install --prefix "$PWD/.venv" --name notation-ocr --display-name "Python (notation OCR)"
+```
+
+Sesudah menjalankan tahap 1–4, buka [05a_digit_recognition.ipynb](notebooks/05a_digit_recognition.ipynb) melalui Jupyter di `.venv`, pilih **Python (notation OCR)** dan **Run All**. Model resmi `en_PP-OCRv5_mobile_rec` diunduh pada penggunaan pertama; inferensi memakai CPU lokal.
+
+- `data/annotations/<sampel>.json` menyimpan label visual per baris dan ID kandidat. Jika segmentasi berubah, periksa kembali urutannya. Template dibentuk di memori dari crop berlabel milik gambar lain. Gambar tanpa anotasi tetap bisa diprediksi.
+- `data/recognized/<sampel>/<baris>/digits.json` mempertahankan kotak, ID titik oktaf, dan beam dari tahap 4. `value: null` dan `needs_review: true` meminta pemeriksaan manual. `"0"` adalah nilai sah.
+- `data/debug/recognition/digits/` berisi crop dan overlay. `data/debug/recognition/evaluation/` berisi `digits.png` (acuan / hasil), matriks kebingungan tiap metode, dan `metrics.json` dengan rincian per kelas serta per gambar.
 
 ## Keputusan utama
 
@@ -204,6 +220,8 @@ notation_detection/
 │   ├── processed/       # Gambar hasil preprocessing dan mask
 │   ├── segmented/       # Potongan baris dan layout.json per gambar
 │   ├── detected/        # Garis, titik, kandidat angka, mask, dan salinan per baris notasi
+│   ├── annotations/     # Label visual per gambar untuk template dan evaluasi
+│   ├── recognized/      # Prediksi angka per baris notasi
 │   ├── debug/           # Overlay deteksi dan hubungan simbol
 │   └── output/          # Hasil ekspor
 ├── src/notation_detection/

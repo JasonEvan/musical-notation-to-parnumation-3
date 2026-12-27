@@ -1,0 +1,79 @@
+{
+  "image": "sampel1.png",
+  "lines": [
+    {
+      "line_id": 1,
+      "digits": [
+        {
+          "id": "digit_001",
+          "value": "3"
+        },
+        {
+          "id": "digit_002",
+          "value": "4"
+        },
+        {
+          "id": "digit_003",
+          "value": "5"
+        },
+        {
+          "id": "digit_004",
+          "value": "5"
+        },
+        {
+          "id": "digit_005",
+          "value": "6"
+        },
+        {
+          "id": "digit_006",
+          "value": "1"
+        },
+        {
+          "id": "digit_007",
+          "value": "5"
+        },
+        {
+          "id": "digit_008",
+          "value": "5"
+        },
+        {
+          "id": "digit_009",
+          "value": "5"
+        },
+        {
+          "id": "digit_010",
+          "value": "5"
+        },
+        {
+          "id": "digit_011",
+          "value": "6"
+        }
+      ]
+    },
+    {
+      "line_id": 2,
+      "digits": [
+        {
+          "id": "digit_001",
+          "value": "6"
+        },
+        {
+          "id": "digit_002",
+          "value": "5"
+        },
+        {
+          "id": "digit_003",
+          "value": "6"
+        },
+        {
+          "id": "digit_004",
+          "value": "7"
+        },
+        {
+          "id": "digit_005",
+          "value": "1"
+        }
+      ]
+    }
+  ]
+}
