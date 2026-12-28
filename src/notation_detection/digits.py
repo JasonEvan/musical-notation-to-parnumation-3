@@ -5,7 +5,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .ocr import MODEL_NAME
+from .ocr import MODEL_NAME, get_model
 from .storage import load, save
 
 classes = '01234567'
@@ -145,6 +145,19 @@ def recognize(model, records, batch_size=32):
                                           'confidence': float(prediction['rec_score'])}
 
 
+def group_consensus(crops):
+    """Read the whole component for segmentation only, not as a pitch."""
+    record = {'ocr': {}, 'crops': crops}
+    recognize(get_model(), [record])
+    votes = Counter()
+    for prediction in record['ocr'].values():
+        text = prediction['text'].strip()
+        if (prediction['confidence'] >= 0.80 and len(text) >= 2
+                and all(c in classes for c in text)):
+            votes[text] += 1
+    return next((text for text, count in votes.items() if count >= 2), None)
+
+
 def decide(record):
     if record['digit']['is_group']:
         return None, 'group'
@@ -153,6 +166,9 @@ def decide(record):
     votes = Counter(p['value'] for p in record['ocr'].values()
                     if p['value'] is not None and p['confidence'] >= 0.80)
     consensus = next((v for v, count in votes.items() if count >= 2), None)
+    split = record['digit'].get('split')
+    if split and consensus != split['text'][split['index']]:
+        return None, 'split_unconfirmed'
     strong = match['similarity'] >= 0.78 and match['margin'] >= 0.10
     if consensus is not None and consensus != label:
         if strong or match['margin'] >= 0.06:

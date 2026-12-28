@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 11B tersedia dari [terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py).** Notebook 1–10E tetap dipakai untuk eksperimen, evaluasi dan kalibrasi, bukan prasyarat setiap konversi.
+**Tahap 11C tersedia dari [aplikasi Flask lokal](README.md#aplikasi-web-lokal-11c).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
 
 Jalankan **Run All** berurutan dengan satu kernel Python 3 dari `.venv`, termasuk ketika menjalankan PaddleOCR di 5A, 5B dan 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -59,6 +59,8 @@ flowchart TD
     L10 --> C10
     C10 --> P11[11A. API gambar ke PPTX]
     P11 --> J11[11B. Konversi mandiri per pekerjaan]
+    J11 --> W11[11C. Aplikasi Flask lokal]
+    W11 --> S11[11C.1. Pemisahan digit berdempetan di 4 dan 5A]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -92,6 +94,8 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 10E | Median advance PDF, tracking DrawingML dan kompensasi sambungan | Apakah pergeseran glyph dan celah kurva berkurang pada ambang 10D yang sama? |
 | 11A | Orkestrasi per gambar, bank referensi tersimpan, identifikasi SHA-256, model bersama dan audit PPTX | Bisakah satu berkas dikonversi tanpa notebook, anotasi atau PowerPoint? |
 | 11B | Isolasi UUID, progres berbasis tahap, penulisan atomik dan audit sebelum publikasi | Di tahap mana konversi berhenti dan apakah PPTX siap dibuka? |
+| 11C | Flask, validasi Pillow, antrean satu worker dan polling HTTP | Apakah unggahan sah, bagaimana progresnya, dan hasil mana yang bisa diunduh? |
+| 11C.1 | OCR-guided segmentation, vertical projection profile dan pengenalan ulang digit | Apakah satu komponen benar-benar memuat beberapa not? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -385,6 +389,7 @@ Setelah membuang spasi tepi, hanya satu karakter `0`–`7` dengan skor OCR `≥ 
 | Kondisi | `decision` | Hasil |
 |---|---|---|
 | `is_group` aktif | `group` | `null`, periksa pemisahan |
+| Hasil `split` tanpa konsensus individual yang sesuai teks kelompok | `split_unconfirmed` | `null`, periksa batas dan karakter |
 | Konsensus berbeda dari template dan margin template `≥ 0,06` | `conflict` | `null`, periksa konflik |
 | Konsensus berbeda, margin template `< 0,06` | `ocr_consensus` | Ambil konsensus |
 | Ada suara untuk kelas template dan `similarity ≥ 0,55` | `agreement` | Ambil kelas template |
@@ -1257,3 +1262,64 @@ flowchart TD
 2. **Progres berbasis tahap.** Saat mulai setiap tahap, simpan `state=running`, `stage`, waktu UTC dan `percent` berupa pembulatan ke bawah dari `100 × jumlah tahap selesai / 9`. Ini bukan estimasi durasi. Tulis ke berkas sementara lalu ganti `status.json` secara atomik sebelum mengirim salinan status ke `on_progress`.
 3. **Ekspor sekali jalan.** Simpan kode 8B ke `output/parnumation.json` dan `.txt`. Teruskan hasil encoding itu ke 10B, simpan `output/layout.json` dengan kalibrasi 10E, lalu ekspor dari layout yang sama. Pindahkan PPTX ke `output/notation.pptx` setelah audit struktur berhasil. Baru saat itu status menjadi `completed` dengan 100%. `needs_review=true` tetap meminta tinjauan musikal meskipun ekspor berhasil.
 4. **Kegagalan.** Exception saat konversi menyisakan tahap terakhir, `state=failed`, jenis dan pesan error serta hasil tahap sebelumnya. Python meneruskan exception; CLI memproses gambar berikutnya dengan model yang sama. Setiap percobaan ulang mendapat ID baru. Ini proses lokal sinkron, bukan antrean latar belakang. Jika proses dihentikan paksa, status terakhir bisa tetap `running`.
+
+## Step 11C — Aplikasi Flask lokal
+
+[Server](run.py) · [Factory](app/__init__.py) · [Endpoint](app/routes.py) · [Halaman](app/templates/index.html) · [Interaksi](app/static/app.js)
+
+```mermaid
+flowchart TD
+    A[Pilih atau seret gambar] --> B[Pratinjau dan pengaturan crop]
+    B --> C{Validasi seluruh unggahan}
+    C -->|Tidak valid| D[Pesan kesalahan tanpa antrean]
+    D --> B
+    C -->|Valid| E[Salin input dan buat satu UUID per gambar]
+    E --> F[HTTP 202 dan status queued]
+    E --> G[Worker tunggal menjalankan 11B]
+    G --> H[Status JSON atomik]
+    F --> I[Browser meminta status aktif]
+    H --> I
+    I --> J{Status}
+    J -->|queued atau running| I
+    J -->|failed| K[Tampilkan tahap dan alasan]
+    J -->|completed| L[Unduh PPTX per gambar]
+```
+
+### Metode dan kontrak
+
+1. **Validasi berlapis.** Browser menampilkan pratinjau lokal dengan object URL. `POST /api/jobs` menerima field multipart `images` berulang dan `crop_top` opsional. Flask membatasi ukuran permintaan, lalu memeriksa jumlah, nama berkas, ukuran aktual dan crop. Pillow mendekode isi sesuai ekstensi PNG atau JPEG, menolak animasi dan membatasi jumlah piksel. Seluruh kelompok harus lolos sebelum satu pun masuk antrean.
+2. **Pemrosesan latar belakang.** Salin berkas ke `data/jobs/<id>/input/` sebelum permintaan selesai. `ThreadPoolExecutor(max_workers=1)` menjalankan `run_job()` bergantian dengan satu pipeline dan model OCR bersama. HTTP 202 menandakan penerimaan, bukan keberhasilan konversi. Kegagalan satu gambar tidak menghentikan antrean.
+3. **Polling HTTP.** `GET /api/jobs` membaca riwayat dari disk, termasuk pekerjaan CLI. Gunakan parameter `id` berulang untuk meminta status aktif setiap detik. Persentase mengikuti sembilan tahap 11B. Browser berhenti meminta pembaruan setelah semua pekerjaan selesai atau gagal.
+4. **Publikasi hasil.** `GET /api/jobs/<id>/pptx` hanya melayani ID valid yang berstatus `completed`. Status `needs_review` ditampilkan terpisah dari kegagalan teknis. Pratinjau unggahan bukan pratinjau slide atau editor not.
+5. **Batas operasi.** Jalankan satu proses lokal tanpa reloader. Antrean berada di memori, bukan layanan persisten. Memuat ulang halaman tidak membatalkan pekerjaan. Jika server dihentikan paksa, pekerjaan `queued` atau `running` yang terputus harus diunggah ulang. Riwayat dan hasil selesai tetap tersimpan.
+
+## Step 11C.1 — Pemisahan digit berdempetan
+
+[Segmentasi 4](src/notation_detection/dots.py) · [OCR 5A](src/notation_detection/digits.py) · [Sampel 10](data/sample/sampel10.png) · [Regresi](tests/test_touching_digits.py)
+
+Perubahan ini berlaku di tahap 4 dan 5A untuk notebook, Python, CLI dan Flask, bukan pemrosesan tambahan setelah ekspor. Statistik sembilan sampel sebelumnya tetap merupakan acuan historis.
+
+```mermaid
+flowchart TD
+    A[Komponen zona digit] --> B{Lebar lebih dari 0,95 H?}
+    B -->|Tidak| C[Kandidat tunggal]
+    B -->|Ya| D{Dua varian OCR sepakat pada deret angka?}
+    D -->|Tidak| R[Pertahankan kelompok untuk ditinjau]
+    D -->|Ya| E[Proyeksi vertikal dan biaya potong]
+    E --> F{Semua batas dan ukuran valid?}
+    F -->|Tidak| R
+    F -->|Ya| G[Kotak terpisah dan metadata split]
+    G --> H[Hitung koordinat, beam dan titik]
+    C --> H
+    H --> I[OCR individual dan template matching]
+    I --> J{Keputusan hybrid dan bukti pemisahan cocok?}
+    J -->|Ya| K[Alignment dan encoding]
+    J -->|Tidak| L[Tahan digit tanpa menebak nada]
+    R --> L
+```
+
+1. **OCR-guided segmentation.** `H` adalah median tinggi digit. Hanya komponen selebar `W > 0,95H` yang memanggil `en_PP-OCRv5_mobile_rec` lebih awal, menggunakan model bersama. Dari grayscale, biner dan normalisasi 48 × 48, minimal dua bacaan dengan confidence ≥ 0,80 harus menyetujui deret identik berisi minimal dua digit `0–7`. Panjang deret menentukan jumlah potongan `n`.
+2. **Vertical projection profile.** Hitung tinggi tinta per kolom pada label komponen saja. Lebar rata-rata `P = W/n` harus berada di `0,25H–0,95H`. Di sekitar setiap batas `iP ± 0,30P`, minimalkan jumlah minimum tinta dua kolom tetangga, jumlah baris dengan tinta melintasi batas, dan penalti jarak `0,5 × |x − iP|`. Tolak jika kolom tertipis di batas masih melebihi 30% tinggi komponen. Setiap kotak tinta harus selebar `0,20H–0,95H` dan setinggi minimal `0,70H`. Jika satu batas gagal, jangan memecah sebagian.
+3. **Asosiasi ulang.** Bagi tanpa membuang kolom tinta. `dots.json` menyimpan `split.bbox` asal, `text` kelompok dan `index` berbasis nol. Tentukan ID dari kiri ke kanan sebelum menghitung posisi asli, keanggotaan beam, titik oktaf dan digit pendahulu titik durasi. Jika menjalankan notebook, ulangi tahap 4 dan seterusnya setelah perubahan ini.
+4. **Individual digit recognition.** Tahap 5A membaca setiap potongan secara independen. Dua suara kuat harus cocok dengan karakter kelompok di posisi yang sama, lalu aturan hybrid biasa tetap berlaku. Jika tidak terkonfirmasi, jangan menyalin angka kelompok ke partitur. `group` atau `split_unconfirmed` tetap memerlukan pemeriksaan sebelum ekspor.
+5. **Regresi.** Pada sampel 10, `56` di atas `lu` perlu dua posisi, bukan satu slot. Keduanya berada di bawah beam tingkat dua, sedangkan `5` berikutnya hanya di bawah tingkat satu. Kode ringkas ketiganya adalah `k5j65`. Sampel tidak ditambahkan ke bank referensi 5A.

@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from . import digits as recognition
 from .storage import load, save
 
 
@@ -136,10 +137,59 @@ def classify_detached(center, features, digits, lines, top, unit):
         return 'duration', None, previous['id'] if previous else None
     return 'unknown', None, None
 
-def detect(mask, lines, offset, transform):
+
+def split_boxes(pixels, count, unit):
+    """Partition one connected component at thin vertical necks; never erase ink."""
+    height, width = pixels.shape
+    pitch = width / count
+    if not 0.25 * unit <= pitch <= 0.95 * unit:
+        return None
+    profile = np.count_nonzero(pixels, axis=0)
+    # A cut lies between columns. Prefer the side with less ink across the seam.
+    crossings = np.count_nonzero(pixels[:, :-1] & pixels[:, 1:], axis=0)
+    cuts = [0]
+    for i in range(1, count):
+        target = i * pitch
+        lo = max(1, int(np.ceil(target - 0.30 * pitch)))
+        hi = min(width - 1, int(np.floor(target + 0.30 * pitch)))
+        if lo > hi:
+            return None
+        def cost(x):
+            neck = min(profile[x-1], profile[x])
+            return neck + crossings[x-1] + 0.5 * abs(x - target)
+        cut = min(range(lo, hi + 1), key=cost)
+        if min(profile[cut-1], profile[cut]) > 0.30 * height:
+            return None
+        cuts.append(cut)
+    cuts.append(width)
+    boxes = []
+    for left, right in zip(cuts, cuts[1:]):
+        box = tight_box(pixels[:, left:right], left, 0)
+        if not (0.20 * unit <= box[2] <= 0.95 * unit and box[3] >= 0.70 * unit):
+            return None
+        boxes.append(box)
+    return boxes
+
+
+def separate(bodies, labels, unit, read_group):
+    for label, box in bodies:
+        x, y, w, h = box
+        if w > 0.95 * unit and read_group is not None:
+            text = read_group(box)
+            if text:
+                pixels = labels[y:y+h, x:x+w] == label
+                parts = split_boxes(pixels.astype(np.uint8), len(text), unit)
+                if parts:
+                    for i, (u, v, width, height) in enumerate(parts):
+                        yield label, [x+u, y+v, width, height], dict(bbox=box, text=text, index=i)
+                    continue
+        yield label, box, None
+
+
+def detect(mask, lines, offset, transform, *, read_group=None):
     labels, bodies, small, regular, top, unit = digit_candidates(mask, lines)
     digits, candidates = [], []
-    for label, box in bodies:
+    for label, box, split in separate(bodies, labels, unit, read_group):
         x, y, w, h = box
         pixels = (labels[y:y+h, x:x+w] == label).astype(np.uint8)
         digit_id = f'digit_{len(digits) + 1:03}'
@@ -156,6 +206,8 @@ def detect(mask, lines, offset, transform):
         digits.append({'id': digit_id, 'value': None, 'is_group': body[2] > 0.95 * unit,
                        'component_bbox': box, **info, 'octave_dot_ids': [],
                        'beam_ids': beam_ids(info['center'][0], lines)})
+        if split:
+            digits[-1]['split'] = split
 
     for label, box in small:
         x, y, w, h = box
@@ -207,7 +259,18 @@ def process_row(data: Path, layout, line, *, preview=None):
         raise ValueError(f'Empty, full or nonbinary mask: {folder / "without_lines.png"}')
     if list(mask.shape[::-1]) != notation['bbox'][2:]:
         raise ValueError(f'Ukuran mask {name}/{key} berubah. Jalankan ulang tahap 3.')
-    result, images = detect(mask, lines, notation['bbox'], layout['transform'])
+    gray = None
+    transform = layout['transform']
+
+    def read_group(box):
+        nonlocal gray
+        if gray is None:
+            gray = cv2.imread(str(data / 'processed' / f'{name}_gray.png'), cv2.IMREAD_GRAYSCALE)
+        info = location(box, notation['bbox'], transform)
+        crops = recognition.extract(info, mask, gray, transform['crop_top_px'])
+        return recognition.group_consensus(crops)
+
+    result, images = detect(mask, lines, notation['bbox'], transform, read_group=read_group)
     save(folder / 'dots.json', result)
     for kind, pixels in images.items():
         Image.fromarray(pixels).save(folder / f'{kind}.png')

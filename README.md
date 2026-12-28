@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 11B. [Konversi dari terminal](#konversi-dari-terminal-11b) menyimpan progres dan hasil per gambar. Untuk mengolah partitur di memori, gunakan [API 11A](#konversi-satu-gambar-11a).
+**Status:** tahap 11C. Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c), [terminal](#konversi-dari-terminal-11b) atau [API Python](#konversi-satu-gambar-11a).
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -182,6 +182,21 @@ Setelah 10D, buka [10e_powerpoint_typography.ipynb](notebooks/10e_powerpoint_typ
 
 Lihat [metode kalibrasi](FLOW.md#step-10e--koreksi-tipografi-powerpoint). Ulangi kalibrasi bila renderer atau font berubah.
 
+## Aplikasi web lokal (11C)
+
+Dari root proyek, pasang dependensi ke `.venv` yang sama, lalu jalankan server:
+
+```bash
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python run.py
+```
+
+Buka [Notara](http://127.0.0.1:5050). Pilih atau seret 1–10 gambar PNG/JPG statis (maksimal 10 MB dan 12 megapiksel per gambar, 50 MB total). Periksa pratinjau, pilih potongan atas otomatis atau manual dalam piksel, lalu klik **Konversi ke PPTX**. Mode otomatis memakai crop acuan 11A, bukan deteksi kebocoran baru. Satu pengaturan berlaku untuk semua gambar yang dipilih.
+
+Setiap gambar masuk antrean tersendiri. Halaman boleh ditutup selama server tetap hidup. Buka **Riwayat** untuk melihat progres, pesan kesalahan dan mengunduh PPTX per gambar. **Perlu ditinjau** berarti PPTX sudah tersedia tetapi not atau lirik masih perlu diperiksa. Pasang Parnumation 3 dan Arial untuk membuka hasil.
+
+Server ini khusus satu pengguna di komputer lokal, tanpa autentikasi. Riwayat mencakup hasil CLI dan web di `data/jobs/`. Folder ini menyimpan gambar dan hasil sampai dihapus manual. Jangan mengekspos server ke jaringan. Lihat [metode 11C](FLOW.md#step-11c--aplikasi-flask-lokal).
+
 ## Konversi dari terminal (11B)
 
 Dari root proyek setelah memasang dependensi dan font seperti pada 11A:
@@ -221,11 +236,11 @@ Ganti `image_path` dengan lokasi gambar sendiri. Gunakan kembali `pipeline` untu
 
 - Gunakan OpenCV untuk bentuk dan tata letak, PaddleOCR untuk membaca angka dan lirik, lalu analisis hubungan antarelemen berdasarkan koordinat. Pengenalan simbol musik (OMR) membutuhkan konteks yang tidak diberikan OCR teks saja.
 - Simpan hasil sebagai struktur data terlebih dahulu. Jangan langsung menyusun string Parnumation: setelah posisi dan hubungan simbol hilang, sulit membetulkan durasi atau menyelaraskan lirik.
-- Gunakan modul `src/notation_detection/` untuk inferensi. Notebook memanggil modul yang sama untuk eksperimen, visualisasi dan evaluasi. Belum ada aplikasi web.
+- Aplikasi Flask, CLI dan notebook berbagi modul inferensi `src/notation_detection/`. Notebook menambahkan eksperimen, visualisasi dan evaluasi.
 
-## Sembilan sampel acuan
+## Sepuluh sampel acuan
 
-Nomor mengikuti urutan analisis awal. Semua gambar berasal dari tangkapan layar 2026-12-27. Waktu di setiap judul merujuk ke nama file asli `Screenshot 2026-12-27 at HH.MM.SS.png`.
+Nomor mengikuti urutan analisis awal. Sampel 1–9 berasal dari tangkapan layar 2026-12-27, sampel 10 dari 2026-12-28. Waktu di setiap judul merujuk ke nama file asli.
 
 ### Sampel 1 — Notasi dasar (11.19.56)
 
@@ -281,6 +296,12 @@ Periksa bahwa tingkat kedua di atas tiga angka `6` hanya mencakup dua angka tera
 
 Pada evaluasi terpisah pertama, titik huruf `i` dalam `mi.` memicu label notasi. Setelah perbaikan, gambar ini menjadi kasus regresi, bukan lagi data uji independen. Angka `0` perlu dipertahankan sebagai kandidat digit hingga OCR membaca nilainya.
 
+### Sampel 10 — Digit berdempetan di bawah beam bertingkat (13.37.18)
+
+![Angka 5 dan 6 menyatu pada kata lu](data/sample/sampel10.png)
+
+[Step 11C.1](FLOW.md#step-11c1--pemisahan-digit-berdempetan) memisahkan `56` di atas `lu` menjadi dua not sebelum menentukan relasi titik dan lirik. Sampel ini menguji regresi, bukan tambahan bank digit. Jalankan `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -p test_touching_digits.py` untuk menguji dengan OCR asli. Unggah ulang gambar yang sebelumnya gagal; riwayat lama tidak ditimpa.
+
 ## Alur pemrosesan
 
 Panah penuh menunjukkan tahap yang dapat dijalankan. Panah putus-putus menunjukkan rencana. [FLOW.md](FLOW.md) menjelaskan metode, parameter, keputusan, dan batas evaluasi tiap tahap.
@@ -334,6 +355,8 @@ flowchart TD
     L10 --> C10
     C10 --> P11[11A. API gambar ke PPTX]
     P11 --> J11[11B. Konversi mandiri per pekerjaan]
+    J11 --> W11[11C. Aplikasi Flask lokal]
+    W11 --> S11[11C.1. Pemisahan digit berdempetan di 4 dan 5A]
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -407,10 +430,12 @@ Ini rancangan, bukan daftar modul yang sudah tersedia. Buat modul sesuai kebutuh
 
 ```text
 notation_detection/
+├── run.py               # Server lokal
 ├── app/
 │   ├── templates/
 │   ├── static/
-│   └── routes/
+│   ├── __init__.py       # Factory Flask dan worker
+│   └── routes.py         # Unggahan, status dan unduhan
 ├── data/
 │   ├── jobs/            # Sumber, status, hasil antara dan ekspor per ID
 │   ├── sample/          # Gambar asli untuk eksperimen
@@ -460,7 +485,7 @@ notation_detection/
 └── requirements.txt
 ```
 
-Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/`, `data/val/`, dan `data/test/`. Gunakan gambar baru di luar sembilan sampel regresi untuk mengukur generalisasi.
+Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/`, `data/val/`, dan `data/test/`. Gunakan gambar baru di luar sepuluh sampel regresi untuk mengukur generalisasi.
 
 ## Urutan pengerjaan
 
@@ -474,4 +499,4 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 8. **Parnumation.** Ukur kedua font (8A), susun kode (8B), tata letak (8C), lalu bandingkan dengan gambar sumber (8D).
 9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).
 10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), validasi render (10D), lalu koreksi tipografi dan ukur ulang (10E).
-11. **Pipeline Python.** Jalankan satu gambar tanpa notebook (11A), lalu otomatisasi konversi, progres dan penyimpanan per pekerjaan (11B).
+11. **Aplikasi.** Jalankan satu gambar tanpa notebook (11A), otomatisasi pekerjaan (11B), lalu unggah gambar dan pantau hasil dari Flask (11C).

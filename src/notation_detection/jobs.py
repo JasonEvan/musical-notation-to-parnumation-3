@@ -16,6 +16,7 @@ class ConversionJob:
         self.folder = Path(root) / uuid4().hex
         self.folder.mkdir(parents=True)
         self.on_progress = on_progress
+        self.source = self.folder / 'input' / image
         self.status = dict(id=self.folder.name, image=image, template=template,
                            started_at=datetime.now(timezone.utc).isoformat(),
                            state='running', needs_review=None, error=None)
@@ -28,11 +29,16 @@ class ConversionJob:
         if self.on_progress:
             self.on_progress(self.status.copy())
 
+    def queue(self):
+        self.status.update(state='queued', stage='input', percent=0)
+        self._publish()
+
     def stage(self, name):
         self.status.update(stage=name, percent=100 * STAGES.index(name) // len(STAGES))
         self._publish()
 
     def __enter__(self):
+        self.status['state'] = 'running'
         self.stage('input')
         return self
 

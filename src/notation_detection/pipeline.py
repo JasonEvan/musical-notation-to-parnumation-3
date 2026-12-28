@@ -86,11 +86,16 @@ class NotationPipeline:
                 jobs_dir='data/jobs', on_progress=None) -> Path:
         """Persist one conversion and return its job folder. Failures are recorded and re-raised."""
         path = Path(image_path)
-        with ConversionJob(jobs_dir, path.name, template, on_progress) as job:
-            source = job.folder / 'input' / path.name
-            source.parent.mkdir()
-            copyfile(path, source)
-            result = self._process(job.folder, source, template, config, stage=job.stage)
+        job = ConversionJob(jobs_dir, path.name, template, on_progress)
+        return self.run_job(job, config=config, original=path)
+
+    def run_job(self, job: ConversionJob, *, config=None, original=None) -> Path:
+        """Process an existing upload or copy a local source inside the tracked input stage."""
+        with job:
+            if original is not None:
+                job.source.parent.mkdir()
+                copyfile(original, job.source)
+            result = self._process(job.folder, job.source, job.status['template'], config, stage=job.stage)
             job.status['needs_review'] = result.notation['needs_review']
             job.stage('encoding')
             output = job.folder / 'output'

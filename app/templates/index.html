@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Notara — Konverter not angka</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="convert" viewBox="0 0 24 24"><path d="M3 7h17l-4-4M21 17H4l4 4"/></symbol>
+  <symbol id="history" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></symbol>
+  <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
+  <symbol id="settings" viewBox="0 0 24 24"><path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+  <symbol id="file" viewBox="0 0 24 24"><path d="M14 3H5v18h14V8l-5-5v6h5M9 13h6m-6 4h4"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+</svg>
+{% macro icon(name) %}<svg aria-hidden="true" class="icon"><use href="#{{ name }}"/></svg>{% endmacro %}
+<header><div class="wrap bar">
+  <a class="logo" href="/"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#087c69"/><path d="M13 24V11l14-3v13m-14-6 14-3" stroke="white" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="10.5" cy="24.5" rx="4" ry="3.4" fill="white"/><ellipse cx="24.5" cy="21.5" rx="4" ry="3.4" fill="#b0f6c9"/></svg>Notara</a>
+  <nav><a href="#konverter">{{ icon('convert') }}Konverter</a><a href="#riwayat">{{ icon('history') }}Riwayat</a></nav>
+  <span class="local"><i></i>Server lokal</span>
+</div></header>
+<main class="wrap">
+  <div class="heading"><div><h1>Konversi not angka</h1><p>Ubah gambar partitur menjadi slide PowerPoint yang bisa diedit.</p></div>
+    <button class="outline" id="guide">{{ icon('book') }}Panduan</button></div>
+  <form class="card" id="converter">
+    <div class="picker">
+      <input type="file" id="files" multiple accept="image/png,image/jpeg" hidden>
+      <div id="drop">
+        <div id="prompt"><img src="/static/score.svg" width="232" height="132" alt="">
+          <h2>Seret dan lepas gambar di sini</h2>
+          <p>PNG atau JPG · Maks. 10 MB per gambar</p>
+        </div>
+        <div id="selection" hidden></div>
+        <button type="button" id="browse" class="outline">{{ icon('upload') }}<span>Pilih gambar</span></button>
+      </div>
+    </div>
+    <section class="settings">
+      <h2>{{ icon('settings') }}Pengaturan</h2>
+      <h3>Template slide</h3>
+      <div class="template"><div class="mini"><b>3 &nbsp; 5 &nbsp; 6 &nbsp; 5</b>Ha - le - lu - ya</div><div><strong>Mazmur</strong><small>PowerPoint · 16:9</small></div><span class="check">✓</span></div>
+      <h3>Potong tepi atas</h3>
+      <div class="tabs"><label><input type="radio" name="mode" value="auto" checked>Otomatis</label><label><input type="radio" name="mode" value="manual">Manual</label></div>
+      <label id="crop" hidden><input type="number" id="px" min="0" step="1" required disabled value="0" aria-label="Potong tepi atas dalam piksel">px</label>
+      <button class="primary" id="start">Konversi ke PPTX {{ icon('arrow') }}</button>
+    </section>
+    <p id="error" role="alert" hidden></p>
+  </form>
+  <section id="recent"><div class="row"><h2 id="list-title">Konversi terbaru</h2><a href="#riwayat" id="more">Lihat semua {{ icon('arrow') }}</a></div>
+    <p id="network" role="alert" hidden></p><div class="card" id="jobs"></div>
+  </section>
+</main>
+<template id="item"><article>
+  <div class="file-icon">{{ icon('file') }}</div><div class="info"><strong></strong><small></small></div>
+  <div class="progress"><span></span><progress max="100"></progress></div><div class="action"></div>
+  <p class="issue" hidden></p>
+</article></template>
+<dialog><div class="row"><h2>Panduan konversi</h2><button id="dismiss" aria-label="Tutup">{{ icon('close') }}</button></div>
+  <ol><li>Pilih hingga 10 gambar PNG atau JPG. Gunakan gambar lurus, dengan not dan lirik yang jelas. Batas total 50 MB, maksimal 12 megapiksel per gambar.</li>
+  <li>Mode otomatis memakai potongan sampel yang dikenal. Gambar lain tetap utuh. Jika ada tinta bocor di atas, pilih Manual dan isi jumlah piksel yang akan dipotong dari setiap gambar.</li>
+  <li>Klik Konversi ke PPTX. Gambar diproses bergantian. Biarkan server lokal berjalan, lalu unduh tiap hasil dari Riwayat.</li>
+  <li>Pasang Parnumation 3 dan Arial agar slide tampil sesuai contoh. Periksa not dan lirik jika hasil ditandai untuk ditinjau.</li></ol>
+</dialog>
+</body></html>
