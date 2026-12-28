@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–9B sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Analisis font 8A berjalan mandiri dengan `.venv`. Tahap 8B–9B memakai kernel yang sama. Validasi 9B membutuhkan ekspor PDF dari Microsoft PowerPoint.
+**Tahap 1–10A sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Analisis font 8A berjalan mandiri dengan `.venv`. Tahap 8B–10A memakai kernel yang sama. Tahap 10A menganalisis presentasi acuan secara terpisah tanpa mengubah keluaran 9A–9B.
 
 Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, **Python (notation OCR)** untuk 7B, lalu `.venv` untuk 7C. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -47,6 +47,11 @@ flowchart TD
     Audit9 --> V9
     L8 --> V9
     V8 --> V9
+    Ref[Slide 2 acuan dan PDF PowerPoint] --> T10[10A. Profil template]
+    T10 -.-> L10[10B. Tata letak sesuai template]
+    L8 -.-> L10
+    L10 -.-> E10[10C. Ekspor bertema]
+    E10 -.-> V10[10D. Validasi terhadap acuan]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -73,6 +78,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 8D | Pencocokan ID, perbandingan mask dan profil proyeksi | Apakah tinta pratinjau utuh dan bentuknya sesuai dengan sumber? |
 | 9A | Penempatan absolut DrawingML dan audit round-trip | Apakah teks, font dan koordinat tetap utuh setelah PPTX disimpan? |
 | 9B | Transformasi matriks PDF, perbandingan mask toleran dan proyeksi garis | Apakah PowerPoint mempertahankan font, posisi, pemenggalan dan tinta 8C? |
+| 10A | Pewarisan DrawingML dan pengukuran baseline PDF | Gaya mana yang berasal dari slide, layout, master dan tema? Bagaimana posisi aktualnya? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -986,3 +992,50 @@ flowchart TD
 **Regresi PowerPoint 16.87 di macOS.** Sebanyak 17 halaman, 30 objek not dan 316 objek lirik cocok dalam batas font, ukuran dan posisi. Deviasi maksimum X < 0,001 pt dan baseline 0,40 pt. Enam tanda hubung diekstrak sebagai U+0002. Dari 760 wilayah, 20 ditandai `ink_loss` pada 12 halaman (8 segmen lirik, 6 digit, 6 birama). Pada halaman 2 dan 14, kehilangan juga melebihi 1% tinta halaman. Buka `slide_NN_review.png` untuk crop berpasangan dari `review_sheet`. Inspeksi memperlihatkan perbedaan jarak huruf dan letak goresan, bukan karakter hilang. Tidak ditemukan garis putus. Peringatan disimpan agar bisa ditinjau kembali.
 
 **Batas.** Ini validasi PDF dari presentasi gabungan, bukan tangkapan layar mode presentasi atau pengujian semua versi PowerPoint. Jika aplikasi memecah satu run menjadi beberapa objek PDF, periksa halaman terkait secara visual karena pasangan berikutnya dapat bergeser. Orientasi dan susunan kotak mengikuti eksportir 9A. Toleransi raster mengizinkan perbedaan antialias; kotak simbol bisa mencakup tinta tetangga. Pemeriksaan ini tidak menghapus temuan 8D terhadap gambar sumber.
+
+## Step 10A — Ekstraksi gaya template
+
+[Notebook](notebooks/10a_template_analysis.ipynb) · [Modul](src/notation_detection/template_style.py) · [Profil](assets/templates/mazmur.json)
+
+Masukan: `Mzm BPI 3 Januari 2027.pptx`, slide 2 dalam urutan presentasi. Nomor slide mulai 1. Tahap ini memakai `python-pptx`, `pypdfium2` dan Pillow. Tidak ada OCR. Teks acuan hanya dipakai untuk pencocokan dan statistik spasi, bukan disalin ke profil.
+
+```mermaid
+flowchart TD
+    A[Presentasi acuan] --> B[Slide dan placeholder isi]
+    B --> C[Resolusi layout, master dan tema]
+    C --> D[Gaya, margin dan urutan paragraf]
+    A --> E[Ekspor salinan melalui PowerPoint]
+    E --> F[Halaman PDF terpilih]
+    M[PDF acuan manual] --> F
+    F --> G[Kelompokkan objek menurut baseline]
+    D --> H[Cocokkan isi, dimensi dan warna]
+    G --> H
+    H --> I[Profil JSON]
+    H --> J[Pratinjau dan pengukuran]
+```
+
+| Metode | Implementasi | Alasan |
+|---|---|---|
+| Resolusi properti DrawingML | `read_style`, `_first`, `_frame`, `_paragraph`, `_spacing`, `_style` | Baca format run dan paragraf, lalu properti daftar menurut level, placeholder layout dengan indeks sama, master berdasarkan jenis, `bodyStyle` dan default presentasi. Jangan anggap properti yang tidak ada pada slide bernilai nol. |
+| Resolusi warna tema | `_color` | Telusuri latar slide → layout → master. Ikuti pemetaan warna dan `clrScheme` tema untuk warna skema; warna RGB langsung tidak memerlukan tema. |
+| Klasifikasi struktural | `read_style` | Simpan paragraf kosong sebagai `blank`. Klasifikasikan paragraf berisi secara bergantian sebagai `notation` dan `lyrics`; pastikan pasangan lengkap dan gaya konsisten per peran. |
+| Pengukuran baseline PDF | `render_powerpoint` dari 9B, `measure_rows` | AutoFit dan paragraf kosong memengaruhi tinggi efektif. Ekspor salinan sementara atau gunakan `TEMPLATE_PDF`. Gabungkan objek berurutan pada baseline yang sama agar beberapa run lirik menjadi satu baris. |
+| Pemeriksaan silang | `measure_rows` dan notebook | Ukuran halaman harus sesuai dalam 0,1 pt. Cocokkan isi per baris tanpa whitespace karena PDFium dapat mengubah spasi. Periksa warna dominan dan keberadaan warna teks pada raster RGB 144 dpi. |
+
+**Satuan dan kontrak.** Bagi EMU dengan 12.700 untuk memperoleh pt, ukuran huruf dan jarak `spcPts` dengan 100, serta persentase DrawingML dengan 1.000. Untuk matriks teks PDF `(a,b,c,d,e,f)`, gunakan `min(e)` sebagai X baris dan `tinggi_slide − f` sebagai baseline dari atas, dibulatkan ke 0,01 pt. Ukuran vertikal teks horizontal = ukuran font PDF × `d`.
+
+`assets/templates/mazmur.json` memisahkan `slide`, `frame`, `paragraph`, `styles`, `sequence`, `observed` dan `rows`. `rows[]` menyimpan `notation` dan `lyrics` dengan `x_pt`, `baseline_pt`, `postscript` dan `size_pt` aktual. `observed.notation_space_counts` menghitung panjang rangkaian spasi internal pada kode not, bukan lebar visual antarnada. `data/debug/templates/mazmur/measurements.json` mencatat nama sumber, nomor slide, renderer dan selisih baseline. `reference.png` hanya menampilkan slide terpilih.
+
+**Hasil slide 2.** Kanvas 960 × 540 pt, latar `#000000` dari `dk1` master, teks `#FFC000` dari run, Parnumation 3 dan Arial reguler 48 pt. Satu placeholder isi memenuhi slide, rata kiri atas, tanpa bullet. Margin kiri/kanan sekitar 7,2 pt, atas/bawah 3,6 pt. Margin paragraf kiri 12,15 pt dan indentasi baris pertama 0 pt. Jarak sebelum paragraf 3,6 pt, sesudah 0 pt. Spasi baris dasar 100%, `normAutofit` dengan pengurangan spasi 10%. Ketiga pasangan diawali paragraf kosong.
+
+| Pasangan | X kedua baris (pt) | Baseline not (pt) | Baseline lirik (pt) |
+|---|---:|---:|---:|
+| 1 | 19,35 | 102,48 | 160,56 |
+| 2 | 19,35 | 269,52 | 327,60 |
+| 3 | 19,35 | 437,52 | 495,60 |
+
+Jarak not–lirik 58,08 pt. Langkah antarbaris not 167,04 dan 168,00 pt; jangan membulatkan seluruh template menjadi satu langkah tetap.
+
+**Batas.** Ditujukan untuk satu placeholder body berisi pasangan horizontal dengan gaya seragam, warna solid tanpa transformasi, tanpa field atau pemisah baris manual. Bukan pengurai seluruh jenis template PowerPoint. Tiga pasangan dan karakter terakhir `(` adalah observasi slide ini, bukan aturan universal. Profil tidak mengubah encoder maupun slide yang sudah dihasilkan.
+
+**Berikutnya:** 10B memakai profil untuk tata letak, 10C menerapkannya pada ekspor PPTX, lalu 10D membandingkan render dengan acuan.

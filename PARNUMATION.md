@@ -54,6 +54,12 @@ Gunakan `slides[].rows[].code` dari `layout.json` untuk tiap fragmen. Kode ini s
 
 [Validasi render](FLOW.md#step-8d--validasi-render) memisahkan titik oktaf dari angka serta tingkat beam berdasarkan baris tinta pada glyph Parnumation 3. Potongan satu simbol boleh saling menimpa, misalnya prefiks `j` yang berurutan pada satu beam. Tumpang tindih antara pemilik berbeda ditandai `collision`. Periksa `stroke_gap` untuk garis terputus dan `shape_difference` untuk perbedaan bentuk terhadap crop asli. Garis utuh tidak menghapus status review pada beam satu anggota atau pengapit triol yang diperpanjang.
 
+## Profil Mazmur 10A
+
+[Profil slide 2](assets/templates/mazmur.json) merekam Parnumation 3 dan Arial 48 pt berwarna `#FFC000` pada latar `#000000`. Baris not dan lirik sama-sama dimulai pada X 19,35 pt. Pakai `rows` untuk koordinat terukur, bukan jumlah baris kosong.
+
+Kode acuan memakai `J` dan `j`, serta `(` sebagai karakter akhir. Pada Parnumation 3, tinggi batas glyph `(` sekitar 101,27 pt, sedangkan `+` sekitar 47,02 pt. Keduanya menggeser satu slot tetapi kebutuhan ruang vertikal berbeda. `observed.last_notation_character` tidak otomatis mengganti seluruh garis akhir 8B. Periksa benturan dengan lirik saat menerapkan profil. [Metode ekstraksi](FLOW.md#step-10a--ekstraksi-gaya-template).
+
 ## Validasi PowerPoint 9B
 
 [Audit 9B](FLOW.md#step-9b--validasi-visual-powerpoint) memeriksa nama PostScript `Parnumation3` dan `ArialMT` dalam PDF keluaran PowerPoint, bukan sekadar nama font yang diminta dalam PPTX. Jika muncul `font`, periksa instalasi font pada perangkat ekspor. Untuk `stroke_gap`, bandingkan PNG native dengan PNG 8C dan lokasi simbol pada laporan 8D. Gunakan PPTX asli untuk mengedit kode: ekstraksi PDF tidak mempertahankan seluruh spasi.

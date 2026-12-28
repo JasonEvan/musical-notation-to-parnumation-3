@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 9B, validasi hasil ekspor Microsoft PowerPoint terhadap pratinjau 8C. Presentasi 16:9 berisi teks not Parnumation 3 dan lirik Arial yang dapat diedit, keduanya 48 pt.
+**Status:** tahap 10A, ekstraksi profil tampilan dari slide 2 presentasi acuan. Profil belum diterapkan ke PPTX 9A. Ekspor yang ada tetap memakai tata letak 8C.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -150,6 +150,14 @@ Setelah 8C, 8D dan 9A, perbarui dependensi dengan `.venv/bin/python -m pip insta
 - Alternatif tanpa otomasi: ekspor presentasi gabungan dari PowerPoint sebagai PDF slide penuh, satu slide per halaman, tanpa margin cetak. Atur `POWERPOINT_PDF` ke jalur PDF sebelum memulai kernel. Hapus variabel untuk kembali ke ekspor otomatis. Asal PDF manual tidak dapat diverifikasi.
 - Buka `data/debug/parnumation/pptx/validation/metrics.json`, periksa `summary.review_pages` lalu lihat `<sampel>/slide_NN.png` dan `slide_NN_diff.png` di folder yang sama. Merah = tinta 8C hilang, biru = tinta tambahan. Untuk temuan per simbol, `slide_NN_review.png` membandingkan crop 8C dan PowerPoint. Nomor halaman PDF bersifat global, nomor PNG lokal per sampel. Lihat [metode dan toleransi](FLOW.md#step-9b--validasi-visual-powerpoint).
 
+## Menjalankan tahap 10A — profil template Mazmur
+
+Letakkan `Mzm BPI 3 Januari 2027.pptx` di akar proyek. Instal `requirements-pptx.txt` di `.venv`, lalu jalankan [10a_template_analysis.ipynb](notebooks/10a_template_analysis.ipynb) dengan kernel tersebut. Tidak perlu menjalankan OCR, layout atau ekspor 9A terlebih dahulu.
+
+- Default: PowerPoint macOS membuka salinan sementara dan mengekspor PDF. Instal Parnumation 3 dan Arial pada perangkat ekspor. Bila perlu, izinkan Automation seperti pada 9B. Alternatif: atur `TEMPLATE_PDF` sebelum menjalankan Jupyter ke **PDF lengkap** dari presentasi acuan yang sama, bukan PDF gabungan hasil 9B.
+- [Profil Mazmur](assets/templates/mazmur.json) menyimpan gaya dan baseline dalam poin, tanpa teks lagu. `Run All` menulis ulang profil. Untuk acuan lain, ubah `reference`, `slide_number` (mulai 1) dan `profile_name` sekaligus.
+- Periksa `data/debug/templates/mazmur/reference.png` dan `measurements.json`. Lihat [metode 10A](FLOW.md#step-10a--ekstraksi-gaya-template) untuk batas template yang didukung.
+
 ## Keputusan utama
 
 - Gunakan OpenCV untuk bentuk dan tata letak, PaddleOCR untuk membaca angka dan lirik, lalu analisis hubungan antarelemen berdasarkan koordinat. Pengenalan simbol musik (OMR) membutuhkan konteks yang tidak diberikan OCR teks saja.
@@ -255,6 +263,11 @@ flowchart TD
     Audit9 --> V9
     L8 --> V9
     V8 --> V9
+    Ref[Slide 2 acuan dan PDF PowerPoint] --> T10[10A. Profil template]
+    T10 -.-> L10[10B. Tata letak sesuai template]
+    L8 -.-> L10
+    L10 -.-> E10[10C. Ekspor bertema]
+    E10 -.-> V10[10D. Validasi terhadap acuan]
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -354,6 +367,7 @@ notation_detection/
 │   ├── render_validation.py # Audit tinta dan bentuk tahap 8D
 │   ├── pptx_export.py   # Ekspor teks PowerPoint tahap 9A
 │   ├── powerpoint_validation.py # Audit PDF dan raster PowerPoint tahap 9B
+│   ├── template_style.py # Ekstraksi gaya dan baseline tahap 10A
 │   ├── analysis/        # spatial.py, notation.py
 │   ├── exporters/       # json_exporter.py, text_exporter.py, html_exporter.py
 │   ├── models/          # bounding_box.py, symbol.py, note.py, lyric.py, score.py
@@ -377,3 +391,4 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 7. **Simbol kompleks.** Periksa lengkungan lintas birama pada sampel 4, 6, 8 dan celah samar sampel 6 (7A), lalu triplet pada sampel 5 (7B). Bandingkan penyelarasan sebelum dan sesudah informasi simbol ditambahkan (7C).
 8. **Parnumation.** Ukur kedua font (8A), susun kode (8B), tata letak (8C), lalu bandingkan dengan gambar sumber (8D).
 9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).
+10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), lalu validasi hasil terhadap acuan (10D).

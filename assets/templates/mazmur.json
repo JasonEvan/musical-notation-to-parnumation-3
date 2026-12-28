@@ -1,0 +1,119 @@
+{
+  "slide": {
+    "width_pt": 960.0,
+    "height_pt": 540.0,
+    "background": "#000000"
+  },
+  "frame": {
+    "placeholder_index": 1,
+    "x_pt": 0.0,
+    "y_pt": 0.0,
+    "width_pt": 960.0,
+    "height_pt": 540.0,
+    "margins_pt": {
+      "left": 7.1988,
+      "top": 3.5984,
+      "right": 7.1988,
+      "bottom": 3.5984
+    },
+    "vertical": "top",
+    "wrap": "square",
+    "autofit": "normAutofit",
+    "font_scale_pct": 100.0,
+    "line_reduction_pct": 10.0
+  },
+  "paragraph": {
+    "align": "left",
+    "margin_left_pt": 12.15,
+    "margin_right_pt": 0.0,
+    "indent_pt": 0.0,
+    "bullets": false,
+    "line_spacing": {
+      "percent": 100.0
+    },
+    "before": {
+      "pt": 3.6
+    },
+    "after": {
+      "pt": 0.0
+    }
+  },
+  "styles": {
+    "notation": {
+      "font": "Parnumation 3",
+      "size_pt": 48.0,
+      "bold": false,
+      "italic": false,
+      "color": "#FFC000"
+    },
+    "lyrics": {
+      "font": "Arial",
+      "size_pt": 48.0,
+      "bold": false,
+      "italic": false,
+      "color": "#FFC000"
+    }
+  },
+  "sequence": [
+    "blank",
+    "notation",
+    "lyrics",
+    "blank",
+    "notation",
+    "lyrics",
+    "blank",
+    "notation",
+    "lyrics"
+  ],
+  "observed": {
+    "pairs": 3,
+    "notation_space_counts": {
+      "1": 31
+    },
+    "last_notation_character": "("
+  },
+  "rows": [
+    {
+      "notation": {
+        "x_pt": 19.35,
+        "baseline_pt": 102.48,
+        "postscript": "Parnumation3",
+        "size_pt": 48.0
+      },
+      "lyrics": {
+        "x_pt": 19.35,
+        "baseline_pt": 160.56,
+        "postscript": "ArialMT",
+        "size_pt": 48.0
+      }
+    },
+    {
+      "notation": {
+        "x_pt": 19.35,
+        "baseline_pt": 269.52,
+        "postscript": "Parnumation3",
+        "size_pt": 48.0
+      },
+      "lyrics": {
+        "x_pt": 19.35,
+        "baseline_pt": 327.6,
+        "postscript": "ArialMT",
+        "size_pt": 48.0
+      }
+    },
+    {
+      "notation": {
+        "x_pt": 19.35,
+        "baseline_pt": 437.52,
+        "postscript": "Parnumation3",
+        "size_pt": 48.0
+      },
+      "lyrics": {
+        "x_pt": 19.35,
+        "baseline_pt": 495.6,
+        "postscript": "ArialMT",
+        "size_pt": 48.0
+      }
+    }
+  ]
+}
