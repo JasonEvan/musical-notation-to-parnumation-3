@@ -9,6 +9,8 @@ def _digit_code(digit, dots):
     marks = [dots[key]['type'] for key in digit['octave_dot_ids']]
     if value == '0' and not marks:
         return value
+    if value is None:
+        raise ValueError(f"Digit {digit['id']} belum terbaca. Periksa hasil OCR sebelum ekspor.")
     if value not in ('1', '2', '3', '4', '5', '6', '7') or len(set(marks)) > 1 or len(marks) > 2:
         raise ValueError(f"Invalid pitch: {digit['id']} {value} {marks}")
     octave = sum({'octave_up': 1, 'octave_down': -1}[mark] for mark in marks)
@@ -20,6 +22,13 @@ def _digit_code(digit, dots):
 def _center(item):
     x, _, width, _ = item['bbox_original']
     return x + width / 2
+
+
+def encode_score(source):
+    """Keep the complete score-level review state alongside compact codes."""
+    lines = [encode_line(line) for line in source['lines']]
+    return dict(image=source['image'], lines=lines, unpaired_lyrics=source['unpaired_lyrics'],
+                needs_review=source['needs_review'] or any(r['needs_review'] for r in lines))
 
 
 def encode_line(line, gaps=None):

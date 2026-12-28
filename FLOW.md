@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–10E sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Tahap 8A–10E memakai `.venv`. Tahap 10A menganalisis presentasi acuan, 10B menyusun layout, 10C mengekspor PPTX, 10D memeriksa render PowerPoint dan 10E mengoreksi tipografi pada ekspor terpisah.
+**Tahap 11A tersedia sebagai [API Python](src/notation_detection/pipeline.py).** Untuk satu gambar, mulai dari [contoh pemakaian](README.md#konversi-satu-gambar-11a). Notebook 1–10E tetap dipakai untuk eksperimen, evaluasi dan kalibrasi, bukan prasyarat setiap konversi.
 
 Jalankan **Run All** berurutan dengan satu kernel Python 3 dari `.venv`, termasuk ketika menjalankan PaddleOCR di 5A, 5B dan 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -57,6 +57,7 @@ flowchart TD
     T10 --> V10
     V10 --> C10[10E. Koreksi tipografi dan audit ulang]
     L10 --> C10
+    C10 --> P11[11A. API gambar ke PPTX]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -88,6 +89,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 10C | Pemetaan gaya RGB, penempatan absolut DrawingML dan audit round-trip | Apakah teks, warna, urutan dan koordinat Mazmur tersimpan tanpa perubahan? |
 | 10D | Transformasi PDF, pemeriksaan RGB, mask luminans dan proyeksi garis | Apakah render asli mempertahankan gaya 10A dan tinta 10B? |
 | 10E | Median advance PDF, tracking DrawingML dan kompensasi sambungan | Apakah pergeseran glyph dan celah kurva berkurang pada ambang 10D yang sama? |
+| 11A | Orkestrasi per gambar, bank referensi tersimpan, identifikasi SHA-256, model bersama dan audit PPTX | Bisakah satu berkas dikonversi tanpa notebook, anotasi atau PowerPoint? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -372,7 +374,7 @@ Step 5A dan 5B memakai `paddleocr==3.8.0` dan `paddlepaddle==3.3.1` dari [requir
 
 - **Tiga representasi.** Grayscale mempertahankan tinta di sekitar mask yang didilasi dan memutihkan latar lain. Biner membalik `without_dots.png` agar tinta hitam. Keduanya diberi bingkai putih sekitar 15% tinggi, minimum 2 px. Versi ternormalisasi menempatkan biner dengan sisi terpanjang 38 px di tengah kanvas 48 × 48. OCR memproses tiap variasi dalam batch maksimal 32 digit.
 - **Korelasi silang ternormalisasi tanpa rata-rata (ZNCC).** Ratakan piksel kanvas menjadi vektor, kurangi rata-ratanya, lalu bagi dengan norma L2. Hasil kali titik dua vektor menjadi skor kemiripan. Ambil maksimum per kelas; `margin` adalah selisih kelas terbaik dan kedua, atau 0 jika hanya satu kelas tersedia. Ini bukan selisih dua contoh dari kelas yang sama.
-- **Leave-one-image-out.** Bank template hanya berisi kandidat tunggal berlabel dari gambar lain. Tanpa contoh tersebut, Step 5A berhenti, bukan beralih diam-diam ke OCR saja. Jika `data/annotations/<sampel>.json` tersedia, ID dan labelnya harus cocok dengan seluruh kandidat. Label gambar yang sedang diuji tidak menentukan prediksinya.
+- **Leave-one-image-out.** Notebook menyimpan kandidat tunggal berlabel ke `assets/recognition/digits.npz`. Saat mencocokkan gambar uji, keluarkan seluruh kandidat dari sumber itu. Tanpa referensi lain, Step 5A berhenti, bukan beralih diam-diam ke OCR saja. Jika `data/annotations/<sampel>.json` tersedia, ID dan labelnya harus cocok dengan seluruh kandidat.
 
 ### Urutan keputusan hybrid
 
@@ -1185,3 +1187,42 @@ flowchart TD
 **Hasil PowerPoint 16.87.** Sembilan sampel, 13 slide, 346 kotak teks dan 760 wilayah simbol. Dengan toleransi yang sama, halaman review turun dari 12 menjadi 0, `ink_loss` dari 24 menjadi 0, `stroke_gap` dari 3 menjadi 0. Piksel hilang di luar toleransi turun dari 6.035 menjadi 0 dan piksel tambahan dari 5.563 menjadi 0. Deviasi maksimum baseline tetap 0,48 pt. Kurva yang diperiksa ulang berada pada halaman gabungan 5, 8 dan 12.
 
 **Batas.** Kalibrasi ini khusus renderer dan font yang diukur. Selisih dalam toleransi tidak berarti raster identik, atau hasil OCR dan relasi not–lirik sudah benar.
+
+## Step 11A — Pipeline Python untuk satu gambar
+
+[API](src/notation_detection/pipeline.py) · [Pemakaian](README.md#konversi-satu-gambar-11a)
+
+```mermaid
+flowchart TD
+    A[Gambar] --> B{SHA-256 terdaftar?}
+    D[Bank digit dari 5A] --> B
+    B -->|Ya| E[Ambil crop acuan dan kecualikan sumber]
+    B -->|Tidak| F[Crop nol dan pakai semua referensi]
+    E --> G[1–4. Mask, baris, garis dan titik]
+    F --> G
+    G --> H[5A–5B. Digit dan lirik]
+    M[PaddleOCR bersama] --> H
+    M --> T[7B. Triplet]
+    H --> I[6. Alignment monoton]
+    H --> J[7A. Kurva]
+    H --> T
+    I --> K[7C. Partitur dan status review]
+    J --> K
+    T --> K
+    K --> L{Semua digit terbaca?}
+    L -->|Tidak| R[Periksa digit sebelum encoding]
+    L -->|Ya| N[8B dan 10B. Kode dan tata letak]
+    P[Metrik 8A dan profil 10A] --> N
+    N --> Q[Ekspor dan audit struktur PPTX]
+    C[Kalibrasi 10E] --> Q
+```
+
+### Metode dan kontrak
+
+1. **Pisahkan pembangunan bank dari inferensi.** [05A](notebooks/05a_digit_recognition.ipynb) membangun vektor korelasi 48 × 48, label, identitas kandidat, hash berkas dan crop. [Modul digit](src/notation_detection/digits.py) memuat NPZ tanpa pickle. Pencocokan SHA-256 memakai byte berkas, bukan nama. Mengganti nama tidak mengubah hasil. Menyimpan ulang gambar dapat mengubah hash; gambar itu dianggap baru, bukan uji independen bila pikselnya sama.
+2. **Konfigurasi dan isolasi.** `PreprocessConfig` eksplisit menggantikan default, termasuk crop. [Preprocessing](src/notation_detection/preprocessing.py), [segmentasi](src/notation_detection/segmentation.py), [garis](src/notation_detection/lines.py) dan [titik](src/notation_detection/dots.py) memakai direktori sementara per panggilan. Mask dan JSON perantara dihapus saat keluar, termasuk bila gagal. Notebook memakai modul yang sama di `data/` dan menambahkan visualisasi.
+3. **Pemuatan model sesuai kebutuhan.** [get_model](src/notation_detection/ocr.py) menyimpan satu `TextRecognition` `en_PP-OCRv5_mobile_rec` per proses untuk pemakaian berurutan di 5A, [5B](src/notation_detection/lyrics.py) dan [7B](src/notation_detection/triplets.py). CPU dua thread, MKL-DNN nonaktif. Tidak ada deteksi ulang halaman, pembacaan anotasi, atau perhitungan skor evaluasi di API.
+4. **Pertahankan koordinat.** [6](src/notation_detection/lyric_alignment.py) memakai posisi karakter dan solver monoton. [7A](src/notation_detection/curves.py) dan 7B menambahkan bukti visual; [7C](src/notation_detection/refinement.py) menyatukan hasilnya di `result.notation`. Periksa `needs_review`, `unpaired_lyrics` dan digit dengan `value=None`. `process()` tidak memaksa digit tak dikenal menjadi nada atau istirahat.
+5. **Ekspor terpisah.** `result.encode()` menyusun kode ringkas, `result.layout()` menghitung ulang tata letak Mazmur dari partitur saat ini. `result.export_pptx(path)` menjalankan keduanya, menerapkan tracking 10E dan membaca ulang PPTX untuk audit struktur. Digit kosong menghentikan encoding. Metrik [font lokal](src/notation_detection/fonts.py) harus cocok dengan kalibrasi. Audit struktur tidak menggantikan inspeksi overlap raster 10B atau render PowerPoint 10D–10E.
+
+**Regresi.** Bandingkan partitur 7C, kode 8B, tata letak 10B dan XML slide 10E per sampel. Uji juga nama berkas berbeda, sumber tanpa entri bank dan input kosong. Kecocokan dengan keluaran lama menguji refaktor, bukan akurasi pada partitur baru.

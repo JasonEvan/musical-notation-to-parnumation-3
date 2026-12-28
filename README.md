@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 10E, ekspor Mazmur dengan koreksi spasi glyph dan sambungan kurva berdasarkan render PowerPoint. Gunakan `data/output/templates/mazmur/calibrated/notation.pptx` untuk hasil terkoreksi.
+**Status:** tahap 11A. [Konversi satu gambar](#konversi-satu-gambar-11a) langsung dari Python. Hasil gabungan sembilan sampel dari notebook 10E tetap di `data/output/templates/mazmur/calibrated/notation.pptx`.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -43,7 +43,7 @@ Di `data/detected/<sampel>/<baris>/`, `dots.json` memuat kandidat angka (`value`
 
 Sesudah menjalankan tahap 1–4, buka [05a_digit_recognition.ipynb](notebooks/05a_digit_recognition.ipynb) dan pilih **Run All** tanpa mengganti kernel. Model resmi `en_PP-OCRv5_mobile_rec` diunduh pada penggunaan pertama; inferensi memakai CPU lokal.
 
-- `data/annotations/<sampel>.json` menyimpan label visual per baris dan ID kandidat. Jika segmentasi berubah, periksa kembali urutannya. Gambar baru tidak harus berlabel, tetapi setiap gambar uji memerlukan contoh digit tunggal berlabel dari gambar lain yang ikut diproses. Pertahankan sampel acuan beserta anotasinya saat menambahkan gambar.
+- `data/annotations/<sampel>.json` menyimpan label visual per baris dan ID kandidat. Periksa urutannya jika segmentasi berubah. Notebook 5A membangun ulang `assets/recognition/digits.npz` dari sampel acuan berlabel dan mengecualikan sumber yang diuji. API 11A hanya membaca bank tersimpan.
 - `data/recognized/<sampel>/<baris>/digits.json` mempertahankan kotak, ID titik oktaf, dan beam dari tahap 4. `value: null` dan `needs_review: true` meminta pemeriksaan manual. `"0"` adalah nilai sah.
 - `data/debug/recognition/digits/` berisi crop dan overlay. `data/debug/recognition/evaluation/` berisi `digits.png` (acuan / hasil), matriks kebingungan tiap metode, dan `metrics.json` dengan rincian per kelas serta per gambar.
 
@@ -182,11 +182,30 @@ Setelah 10D, buka [10e_powerpoint_typography.ipynb](notebooks/10e_powerpoint_typ
 
 Lihat [metode kalibrasi](FLOW.md#step-10e--koreksi-tipografi-powerpoint). Ulangi kalibrasi bila renderer atau font berubah.
 
+## Konversi satu gambar (11A)
+
+Dari root proyek dengan `.venv` aktif, jalankan `PYTHONPATH=src python` lalu:
+
+```python
+from notation_detection.pipeline import NotationPipeline
+
+pipeline = NotationPipeline()
+result = pipeline.process(image_path='data/sample/sampel5.png', template='mazmur')
+print(result.notation['needs_review'])
+result.export_pptx('data/output/mazmur.pptx')
+```
+
+Ganti `image_path` dengan lokasi gambar sendiri. Gunakan kembali `pipeline` untuk berkas berikutnya. Model PaddleOCR diunduh saat pertama kali dipakai. Siapkan Arial reguler (`ARIAL_TTF` bila tidak di lokasi standar macOS) dan Parnumation 3. Tidak perlu notebook, folder anotasi, presentasi acuan atau aplikasi PowerPoint saat konversi.
+
+- Gambar baru memakai Otsu tanpa crop. Bila tepi atas bocor, impor `PreprocessConfig` dari `notation_detection.preprocessing` lalu berikan `config=PreprocessConfig(crop_top_px=8)` ke `process()` sesuai jumlah piksel yang perlu dibuang. Sampel acuan dikenali berdasarkan isi berkas, bukan namanya.
+- `result.notation` berisi not, simbol, lirik, posisi dan relasi. `result.encode()` menghasilkan kode Parnumation dan `result.layout()` menghasilkan koordinat slide. Tinjau digit kosong sebelum ekspor; encoder tidak menebaknya.
+- `export_pptx()` menulis ke lokasi yang diminta dan mengaudit objek slide. [Alur 11A](FLOW.md#step-11a--pipeline-python-untuk-satu-gambar) menjelaskan bank referensi, pemuatan OCR dan batas audit.
+
 ## Keputusan utama
 
 - Gunakan OpenCV untuk bentuk dan tata letak, PaddleOCR untuk membaca angka dan lirik, lalu analisis hubungan antarelemen berdasarkan koordinat. Pengenalan simbol musik (OMR) membutuhkan konteks yang tidak diberikan OCR teks saja.
 - Simpan hasil sebagai struktur data terlebih dahulu. Jangan langsung menyusun string Parnumation: setelah posisi dan hubungan simbol hilang, sulit membetulkan durasi atau menyelaraskan lirik.
-- Gunakan notebook untuk eksperimen dan regresi pada sembilan sampel. Pindahkan algoritma yang stabil ke `src/notation_detection/`. Tunda integrasi Flask/Django dan pelatihan model sampai hasil pendekatan awal bisa dievaluasi.
+- Gunakan modul `src/notation_detection/` untuk inferensi. Notebook memanggil modul yang sama untuk eksperimen, visualisasi dan evaluasi. Belum ada aplikasi web.
 
 ## Sembilan sampel acuan
 
@@ -297,6 +316,7 @@ flowchart TD
     T10 --> V10
     V10 --> C10[10E. Koreksi tipografi dan audit ulang]
     L10 --> C10
+    C10 --> P11[11A. API gambar ke PPTX]
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -386,10 +406,19 @@ notation_detection/
 │   ├── debug/           # Overlay deteksi dan hubungan simbol
 │   └── output/          # Hasil ekspor
 ├── src/notation_detection/
-│   ├── preprocessing/   # binarization.py, denoise.py, deskew.py
-│   ├── segmentation/    # layout.py, projection.py
-│   ├── detection/       # beam.py, barline.py, dot.py, slur.py, tuplet.py
-│   ├── recognition/     # digit.py, lyric.py
+│   ├── preprocessing.py # Grayscale, crop dan binarisasi
+│   ├── segmentation.py  # Pemisahan dan pemasangan baris
+│   ├── lines.py         # Beam dan birama
+│   ├── dots.py          # Titik dan kandidat digit
+│   ├── digits.py        # Bank dan pengenalan digit
+│   ├── lyrics.py        # Pengenalan lirik dan posisi token
+│   ├── ocr.py           # PaddleOCR bersama
+│   ├── lyric_alignment.py # Penyelarasan awal
+│   ├── curves.py        # Lengkungan
+│   ├── triplets.py      # Triplet
+│   ├── refinement.py    # Partitur terstruktur
+│   ├── storage.py       # Baca dan tulis JSON
+│   ├── fonts.py         # Metrik font lokal
 │   ├── alignment.py     # Solver dan evaluasi bersama tahap 6 dan 7C
 │   ├── parnumation.py   # Encoder karakter dan rentang simbol tahap 8B
 │   ├── layout.py        # Spasi dan koordinat slide tahap 8C
@@ -405,7 +434,7 @@ notation_detection/
 │   ├── exporters/       # json_exporter.py, text_exporter.py, html_exporter.py
 │   ├── models/          # bounding_box.py, symbol.py, note.py, lyric.py, score.py
 │   ├── visualization/   # overlay.py
-│   └── pipeline.py
+│   └── pipeline.py      # API konversi satu gambar
 ├── tests/
 ├── notebooks/
 └── requirements.txt
@@ -425,3 +454,4 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 8. **Parnumation.** Ukur kedua font (8A), susun kode (8B), tata letak (8C), lalu bandingkan dengan gambar sumber (8D).
 9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).
 10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), validasi render (10D), lalu koreksi tipografi dan ukur ulang (10E).
+11. **Pipeline Python.** Jalankan satu gambar sampai PPTX terkalibrasi tanpa notebook (11A).
