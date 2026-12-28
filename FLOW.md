@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–10C sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Tahap 8A–10C memakai `.venv`. Tahap 10A menganalisis presentasi acuan, 10B menyusun layout, dan 10C mengekspor PPTX terpisah dari 9A.
+**Tahap 1–10D sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Tahap 8A–10D memakai `.venv`. Tahap 10A menganalisis presentasi acuan, 10B menyusun layout, 10C mengekspor PPTX terpisah dari 9A dan 10D memeriksa render PowerPoint.
 
 Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, **Python (notation OCR)** untuk 7B, lalu `.venv` untuk 7C. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -52,7 +52,9 @@ flowchart TD
     I --> L10
     L10 --> E10[10C. Ekspor bertema]
     T10 --> E10
-    E10 -.-> V10[10D. Validasi terhadap acuan]
+    E10 --> V10[10D. Validasi terhadap acuan]
+    L10 --> V10
+    T10 --> V10
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -82,6 +84,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 10A | Pewarisan DrawingML dan pengukuran baseline PDF | Gaya mana yang berasal dari slide, layout, master dan tema? Bagaimana posisi aktualnya? |
 | 10B | Penataan ulang lintas baris, optimasi jalur DAG dan mask tinta | Apakah pasangan muat pada baseline acuan tanpa memutus kelompok musik? |
 | 10C | Pemetaan gaya RGB, penempatan absolut DrawingML dan audit round-trip | Apakah teks, warna, urutan dan koordinat Mazmur tersimpan tanpa perubahan? |
+| 10D | Transformasi PDF, pemeriksaan RGB, mask luminans dan proyeksi garis | Apakah render asli mempertahankan gaya 10A dan tinta 10B? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1106,4 +1109,40 @@ flowchart TD
 
 **Keluaran.** Di `data/output/templates/mazmur/`, `notation.pptx` menggabungkan semua sampel dan `<sampel>/<sampel>.pptx` memuat satu sampel. `data/debug/templates/mazmur/pptx/export_metrics.json` merekam urutan sampel, jumlah slide dan kotak per peran, status review layout serta nomor halaman lokal dengan irisan tinta 10B.
 
-**Batas.** Presentasi baru meniru gaya visual, bukan menyalin master atau satu placeholder teks acuan. Mengedit satu token tidak mengalirkan ulang token lain. Audit berkas tidak mendeteksi substitusi font pada perangkat presentasi. Perbandingan visual sistematis dengan render PowerPoint dijadwalkan pada 10D.
+**Batas.** Presentasi baru meniru gaya visual, bukan menyalin master atau satu placeholder teks acuan. Mengedit satu token tidak mengalirkan ulang token lain. Audit berkas tidak mendeteksi substitusi font pada perangkat presentasi. Lanjutkan ke 10D untuk memeriksa render.
+
+## Step 10D — Validasi visual Mazmur
+
+[Notebook](notebooks/10d_template_validation.ipynb) · [Validasi template](src/notation_detection/template_validation.py) · [Metode bersama 9B](src/notation_detection/powerpoint_validation.py)
+
+```mermaid
+flowchart TD
+    A[10C. PPTX gabungan] --> B[Ekspor PDF dengan PowerPoint]
+    B --> C[Objek teks dan raster 144 dpi]
+    P[10A. Profil slide 2] --> D[Audit font, RGB dan baseline]
+    C --> D
+    L[10B. Layout dan PNG] --> D
+    L --> E[Rekonstruksi wilayah glyph]
+    S[7C. Simbol dan ID lokal] --> E
+    E --> F[Selisih mask dan proyeksi garis]
+    C --> F
+    D --> G[Metrik per halaman]
+    F --> G
+    F --> H[Render, diff dan crop temuan]
+```
+
+**Masukan.** Urutan mengikuti `export_metrics.json` 10C. `render_powerpoint` mengekspor salinan sementara, atau `MAZMUR_PDF` menunjuk PDF manual. Jumlah halaman harus sama dan ukuran halaman harus cocok dengan 10A dalam 0,1 pt. Gambar slide 2 tidak dikurangi langsung dari render: isi dan pemenggalan lagu bisa berbeda.
+
+| Metode | Implementasi dan keputusan |
+|---|---|
+| Pencocokan objek PDF | `check_objects` memasangkan objek berdasarkan urutan gambar 10C. Bandingkan nama PostScript tanpa prefiks subset, ukuran efektif kedua sumbu (±0,1 pt), teks dan posisi terhadap 10B (±1 pt). Perlakuan whitespace dan U+0002 mengikuti 9B. |
+| Pemeriksaan profil independen | `_template_positions` membandingkan X not dan baseline aktual semua objek dengan pasangan 10A, bukan hanya selisih relatif ke 10B. Lirik boleh mulai lebih kanan, misalnya sesudah tanda istirahat. `FPDFPageObj_GetFillColor` memeriksa RGB dan opasitas tiap objek; warna dominan PNG dan PDF harus sesuai latar profil. |
+| Lokalisasi simbol | `symbol_regions` memisahkan fragmen menurut `source_line`, menggeser X sebesar jumlah slot sebelumnya × lebar slot, lalu menjalankan `_parts` dan `_merge` dari 8D. Gunakan `crop` dan ID lokal untuk lirik. Koordinat 8C tidak digunakan kembali. |
+| Binarisasi dan dilasi simetris | `inspect_template` memakai ambang tengah luminans latar dan warna teks tergelap. Tinta emas lebih terang dari latar hitam, kebalikan 9B. `compare_ink` memakai kernel 5 × 5 pada 144 dpi tanpa registrasi ulang. Tandai tinta hilang >1% dari tinta 10B atau tambahan >1% dari tinta PDF; kehilangan lokal >5% menghasilkan `ink_loss`. |
+| Proyeksi garis | `_gap` memeriksa beam, kurva, garis birama dan triol tanpa dilasi sepanjang arah garis. Celah baru ditandai `stroke_gap`. `review_sheet` menyandingkan crop 10B dan PowerPoint untuk pemeriksaan manual. |
+
+**Keluaran.** `data/debug/templates/mazmur/pptx/validation/` berisi PDF otomatis `notation.pdf`, `metrics.json` dan subfolder per sampel dengan `slide_NN.png`, `slide_NN_diff.png` serta `slide_NN_review.png` jika ada temuan simbol. Merah = hilang; biru = tambahan. `page` adalah nomor global, `slide` nomor lokal, mulai 1. `summary.layout_review_samples` terpisah dari `review_pages` karena validasi render tidak mengoreksi OCR.
+
+**Hasil sembilan sampel — PowerPoint 16.87.** Pada 13 slide, 30 objek not dan 316 objek lirik cocok dengan pemeriksaan teks, font, ukuran, warna dan posisi. Deviasi maksimum baseline 0,48 pt. Tiga tanda hubung dibaca sebagai U+0002. Audit 760 wilayah simbol menandai 24 `ink_loss` dan tiga `stroke_gap` pada kurva halaman 5, 8 dan 12 (2, 2 dan 1 piksel). Dari 875.828 piksel tinta acuan, 6.035 berada di luar toleransi; 5.563 dari 874.464 piksel tinta PDF merupakan tambahan. Halaman 5, 8, 10 dan 12 melampaui kedua ambang global. Total 12 halaman perlu diperiksa, hanya halaman 4 tanpa temuan render. `ink_loss` mengukur perbedaan piksel, bukan jumlah karakter hilang.
+
+**Batas.** Untuk profil tinta terang pada latar gelap. Kotak simbol mungkin mencakup tinta tetangga. PDF yang memecah run menjadi beberapa objek bisa menggeser pasangan berikutnya. Hasil hanya berlaku untuk renderer yang tercatat, bukan seluruh perangkat atau mode presentasi.

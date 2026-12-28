@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 10C, ekspor PPTX Mazmur yang dapat diedit. Hasil bertema terpisah dari presentasi putih 9A.
+**Status:** tahap 10D, validasi visual PowerPoint Mazmur terhadap pratinjau 10B dan profil slide acuan 10A.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -176,6 +176,12 @@ Jalankan [10c_template_pptx.ipynb](notebooks/10c_template_pptx.ipynb) di `.venv`
 
 Pasang Parnumation 3 dan Arial pada perangkat presentasi. Font tidak disematkan. Presentasi acuan hanya diperlukan untuk membuat ulang profil 10A.
 
+## Menjalankan tahap 10D — validasi visual Mazmur
+
+Jalankan [10d_template_validation.ipynb](notebooks/10d_template_validation.ipynb) di `.venv` setelah 10C. Gunakan font dan `ARIAL_TTF` seperti pada 10B. Di macOS, izinkan Automation PowerPoint seperti pada 9B dan biarkan Mac tidak terkunci selama ekspor agar AppleEvent tidak mengalami timeout. Untuk ekspor manual, atur `MAZMUR_PDF` sebelum menjalankan Jupyter ke PDF seluruh slide `data/output/templates/mazmur/notation.pptx` dari PowerPoint, bukan PDF acuan atau 9A.
+
+Buka `data/debug/templates/mazmur/pptx/validation/metrics.json`. `summary.review_pages` berisi nomor halaman gabungan. Cari `sample` dan `slide` pada `pages` untuk membuka `<sampel>/slide_NN.png` di folder validasi. Lihat `_diff.png` untuk tinta hilang (merah) atau tambahan (biru), dan `_review.png` bila ada temuan per simbol. [Metode dan toleransi 10D](FLOW.md#step-10d--validasi-visual-mazmur).
+
 ## Keputusan utama
 
 - Gunakan OpenCV untuk bentuk dan tata letak, PaddleOCR untuk membaca angka dan lirik, lalu analisis hubungan antarelemen berdasarkan koordinat. Pengenalan simbol musik (OMR) membutuhkan konteks yang tidak diberikan OCR teks saja.
@@ -286,7 +292,9 @@ flowchart TD
     I --> L10
     L10 --> E10[10C. Ekspor bertema]
     T10 --> E10
-    E10 -.-> V10[10D. Validasi terhadap acuan]
+    E10 --> V10[10D. Validasi terhadap acuan]
+    L10 --> V10
+    T10 --> V10
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -389,6 +397,7 @@ notation_detection/
 │   ├── powerpoint_validation.py # Audit PDF dan raster PowerPoint tahap 9B
 │   ├── template_style.py # Ekstraksi gaya dan baseline tahap 10A
 │   ├── template_layout.py # Tata letak Mazmur tahap 10B
+│   ├── template_validation.py # Validasi render Mazmur 10D
 │   ├── analysis/        # spatial.py, notation.py
 │   ├── exporters/       # json_exporter.py, text_exporter.py, html_exporter.py
 │   ├── models/          # bounding_box.py, symbol.py, note.py, lyric.py, score.py

@@ -68,6 +68,10 @@ Kode acuan memakai `J` dan `j`, serta `(` sebagai karakter akhir. Pada Parnumati
 
 [Ekspor 10C](FLOW.md#step-10c--ekspor-powerpoint-mazmur) menyimpan kode satu baris not dalam satu run Parnumation 3. Spasi di dalam beam tetap bagian dari kode. Lirik memakai kotak Arial per token agar posisi tidak berubah karena perbedaan lebar font. Gunakan **Selection Pane** PowerPoint untuk memilih objek berdasarkan baris dan ID. Kedua font harus tersedia di komputer yang menampilkan presentasi.
 
+## Validasi Mazmur 10D
+
+[Audit visual 10D](FLOW.md#step-10d--validasi-visual-mazmur) memeriksa `Parnumation3` dan `ArialMT` pada PDF, termasuk warna dan posisi terhadap profil. `stroke_gap` menandai kemungkinan garis terputus walaupun selisih tinta global kecil. Periksa `_review.png` sebelum mengubah kode beam atau triol; selisih raster tidak otomatis berarti kesalahan encoding.
+
 ## Validasi PowerPoint 9B
 
 [Audit 9B](FLOW.md#step-9b--validasi-visual-powerpoint) memeriksa nama PostScript `Parnumation3` dan `ArialMT` dalam PDF keluaran PowerPoint, bukan sekadar nama font yang diminta dalam PPTX. Jika muncul `font`, periksa instalasi font pada perangkat ekspor. Untuk `stroke_gap`, bandingkan PNG native dengan PNG 8C dan lokasi simbol pada laporan 8D. Gunakan PPTX asli untuk mengedit kode: ekstraksi PDF tidak mempertahankan seluruh spasi.
