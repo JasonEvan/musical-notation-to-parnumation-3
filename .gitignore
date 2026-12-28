@@ -1,6 +1,5 @@
 # Lingkungan Python dan konfigurasi lokal
 .venv/
-.venv-ocr/
 venv/
 .env
 .env.*

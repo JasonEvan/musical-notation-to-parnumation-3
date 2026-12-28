@@ -2,7 +2,7 @@
 
 **Tahap 1–10E sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Tahap 8A–10E memakai `.venv`. Tahap 10A menganalisis presentasi acuan, 10B menyusun layout, 10C mengekspor PPTX, 10D memeriksa render PowerPoint dan 10E mengoreksi tipografi pada ekspor terpisah.
 
-Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, **Python (notation OCR)** untuk 7B, lalu `.venv` untuk 7C. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
+Jalankan **Run All** berurutan dengan satu kernel Python 3 dari `.venv`, termasuk ketika menjalankan PaddleOCR di 5A, 5B dan 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
 ## Peta alur
 
@@ -368,7 +368,7 @@ flowchart TD
 
 ### Metode: OCR dan template matching dengan pengujian lintas gambar
 
-Step 5A dan 5B memakai `paddleocr==3.8.0` dan `paddlepaddle==3.3.1` dari [requirements-ocr.txt](requirements-ocr.txt), CPU dua thread, MKL-DNN nonaktif. `TextRecognition` membaca potongan yang sudah tersedia, bukan mendeteksi lokasi teks. Tidak ada pelatihan ulang.
+Step 5A dan 5B memakai `paddleocr==3.8.0` dan `paddlepaddle==3.3.1` dari [requirements.txt](requirements.txt), CPU dua thread, MKL-DNN nonaktif. `TextRecognition` membaca potongan yang sudah tersedia, bukan mendeteksi lokasi teks. PaddleX 3.8.0 membutuhkan NumPy <2.4 dan `opencv-contrib-python==4.10.0.84`; seluruh tahap memakai NumPy 2.3.5 dan paket `cv2` tersebut. Tidak ada pelatihan ulang.
 
 - **Tiga representasi.** Grayscale mempertahankan tinta di sekitar mask yang didilasi dan memutihkan latar lain. Biner membalik `without_dots.png` agar tinta hitam. Keduanya diberi bingkai putih sekitar 15% tinggi, minimum 2 px. Versi ternormalisasi menempatkan biner dengan sisi terpanjang 38 px di tengah kanvas 48 × 48. OCR memproses tiap variasi dalam batch maksimal 32 digit.
 - **Korelasi silang ternormalisasi tanpa rata-rata (ZNCC).** Ratakan piksel kanvas menjadi vektor, kurangi rata-ratanya, lalu bagi dengan norma L2. Hasil kali titik dua vektor menjadi skor kemiripan. Ambil maksimum per kelas; `margin` adalah selisih kelas terbaik dan kedua, atau 0 jika hanya satu kelas tersedia. Ini bukan selisih dua contoh dari kelas yang sama.
@@ -932,7 +932,7 @@ flowchart TD
 
 ## Step 9A — Ekspor PowerPoint
 
-[Notebook](notebooks/09a_pptx_export.ipynb) · [Modul](src/notation_detection/pptx_export.py) · [Dependensi](requirements-pptx.txt)
+[Notebook](notebooks/09a_pptx_export.ipynb) · [Modul](src/notation_detection/pptx_export.py) · [Dependensi](requirements.txt)
 
 ```mermaid
 flowchart TD
@@ -965,7 +965,7 @@ flowchart TD
 
 ## Step 9B — Validasi visual PowerPoint
 
-[Notebook](notebooks/09b_powerpoint_validation.ipynb) · [Modul](src/notation_detection/powerpoint_validation.py) · [Dependensi](requirements-pptx.txt)
+[Notebook](notebooks/09b_powerpoint_validation.ipynb) · [Modul](src/notation_detection/powerpoint_validation.py) · [Dependensi](requirements.txt)
 
 ```mermaid
 flowchart TD

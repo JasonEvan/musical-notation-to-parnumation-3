@@ -8,12 +8,16 @@ Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan 
 
 ## Menjalankan tahap 1
 
-Dari root proyek, gunakan virtual environment yang berisi OpenCV, NumPy, Pillow, Matplotlib, Jupyter, dan ipykernel:
+Semua tahap 1–10E memakai satu `.venv` Python 3.11 dan satu kernel **Python 3** (`python3`). Dari root proyek, buat environment sekali dan instal [requirements.txt](requirements.txt):
 
 ```bash
+python3.11 -m venv .venv
 source .venv/bin/activate
+python -m pip install -r requirements.txt
 jupyter lab notebooks/01_preprocessing.ipynb
 ```
+
+`opencv-contrib-python` sudah menyediakan `cv2` untuk OpenCV standar dan PaddleOCR. Jangan memasang varian OpenCV lain di environment yang sama. Jika memakai `.venv` lama yang berisi `opencv-python`, jalankan `python -m pip uninstall opencv-python` setelah aktivasi dan sebelum instalasi dependensi. Mulai ulang Jupyter setelah migrasi. Untuk sesi berikutnya cukup aktifkan `.venv` dan jalankan `jupyter lab`.
 
 Pilih kernel dari `.venv` lalu **Run All**. [Notebook preprocessing](notebooks/01_preprocessing.ipynb) membandingkan Otsu dan adaptive Gaussian pada semua `data/sample/sampel*.png`. Periksa panel di `data/debug/` sebelum memilih metode per gambar. Mask akhir di `data/processed/` memakai tinta putih pada latar hitam. Kedua folder hasil diabaikan Git.
 
@@ -37,15 +41,7 @@ Di `data/detected/<sampel>/<baris>/`, `dots.json` memuat kandidat angka (`value`
 
 ## Menjalankan tahap 5A — pengenalan angka
 
-Gunakan Python 3.11 dan kernel terpisah karena PaddleOCR membawa OpenCV contrib yang berbeda dari OpenCV tahap 1–4. Dari root proyek, lakukan setup berikut sekali saja jika kernel belum ada:
-
-```bash
-.venv/bin/python -m venv .venv-ocr
-.venv-ocr/bin/python -m pip install -r requirements-ocr.txt
-.venv-ocr/bin/python -m ipykernel install --prefix "$PWD/.venv" --name notation-ocr --display-name "Python (notation OCR)"
-```
-
-Sesudah menjalankan tahap 1–4, buka [05a_digit_recognition.ipynb](notebooks/05a_digit_recognition.ipynb) melalui Jupyter di `.venv`, pilih **Python (notation OCR)** dan **Run All**. Model resmi `en_PP-OCRv5_mobile_rec` diunduh pada penggunaan pertama; inferensi memakai CPU lokal.
+Sesudah menjalankan tahap 1–4, buka [05a_digit_recognition.ipynb](notebooks/05a_digit_recognition.ipynb) dan pilih **Run All** tanpa mengganti kernel. Model resmi `en_PP-OCRv5_mobile_rec` diunduh pada penggunaan pertama; inferensi memakai CPU lokal.
 
 - `data/annotations/<sampel>.json` menyimpan label visual per baris dan ID kandidat. Jika segmentasi berubah, periksa kembali urutannya. Gambar baru tidak harus berlabel, tetapi setiap gambar uji memerlukan contoh digit tunggal berlabel dari gambar lain yang ikut diproses. Pertahankan sampel acuan beserta anotasinya saat menambahkan gambar.
 - `data/recognized/<sampel>/<baris>/digits.json` mempertahankan kotak, ID titik oktaf, dan beam dari tahap 4. `value: null` dan `needs_review: true` meminta pemeriksaan manual. `"0"` adalah nilai sah.
@@ -53,7 +49,7 @@ Sesudah menjalankan tahap 1–4, buka [05a_digit_recognition.ipynb](notebooks/05
 
 ## Menjalankan tahap 5B — pengenalan lirik
 
-Setelah tahap 1–2, buka [05b_lyric_recognition.ipynb](notebooks/05b_lyric_recognition.ipynb), pilih kernel **Python (notation OCR)** dari tahap 5A, lalu **Run All**. Gunakan model `en_PP-OCRv5_mobile_rec` yang sama. Tidak perlu menjalankan pengenalan angka untuk membaca lirik.
+Setelah tahap 1–2, buka [05b_lyric_recognition.ipynb](notebooks/05b_lyric_recognition.ipynb), lalu **Run All**. Gunakan model `en_PP-OCRv5_mobile_rec` yang sama. Tidak perlu menjalankan pengenalan angka untuk membaca lirik.
 
 - `data/recognized/<sampel>/lyrics_XX/lyrics.json` berisi teks pilihan, prediksi mentah, alasan pemeriksaan dan token dari kiri ke kanan. `center_x` lokal; gunakan `bbox_original` untuk membandingkan posisi dengan not. `line_id: null` berarti baris belum berpasangan.
 - `data/debug/recognition/lyrics/<sampel>/lyrics_XX/overlay.png`: biru untuk segmen huruf, jingga tanda hubung, ungu tanda baca. Periksa judul merah dan `review_reasons`. Skor OCR berlaku untuk crop, bukan setiap huruf.
@@ -62,7 +58,7 @@ Setelah tahap 1–2, buka [05b_lyric_recognition.ipynb](notebooks/05b_lyric_reco
 
 ## Menjalankan tahap 6 — penyelarasan not dan lirik
 
-Setelah tahap 1–5B, buka [06_lyric_alignment.ipynb](notebooks/06_lyric_alignment.ipynb), kembali ke kernel `.venv` dan pilih **Run All**. Tahap ini menggunakan hasil OCR yang sudah tersimpan.
+Setelah tahap 1–5B, buka [06_lyric_alignment.ipynb](notebooks/06_lyric_alignment.ipynb) dan pilih **Run All**. Tahap ini menggunakan hasil OCR yang sudah tersimpan.
 
 - `data/aligned/<sampel>/alignment.json`: pilih `lines[]`, lalu `lyrics[]` per bait. Setiap entri `alignments[]` merujuk `digit_ids` pada baris notasi tersebut dan `lyric_id` pada bait tersebut. `source_x` adalah pusat segmen dan `target_x` adalah jangkar horizontal yang disarankan, keduanya dalam piksel gambar asli. `split_candidates` tidak mengubah teks.
 - `data/debug/alignment/<sampel>/overlay.png`: hijau untuk pasangan tunggal, ungu untuk beberapa not, jingga untuk pemeriksaan, abu-abu untuk istirahat, merah untuk elemen tanpa pasangan. Periksa juga `ocr_review_reasons` per bait; peringatan OCR baris tidak otomatis berlaku pada semua pasangan.
@@ -80,7 +76,7 @@ Buka [07a_curve_detection.ipynb](notebooks/07a_curve_detection.ipynb) dengan ker
 
 ## Menjalankan tahap 7B — triplet
 
-Setelah tahap 1–4 dan 5A, buka [07b_triplet_detection.ipynb](notebooks/07b_triplet_detection.ipynb), pilih kernel **Python (notation OCR)** dan **Run All**. Model `en_PP-OCRv5_mobile_rec` membaca angka penanda, bukan mengulang OCR not. Tahap ini tidak mengubah `digits.json`, `curves.json` atau alignment.
+Setelah tahap 1–4 dan 5A, buka [07b_triplet_detection.ipynb](notebooks/07b_triplet_detection.ipynb) dan pilih **Run All**. Model `en_PP-OCRv5_mobile_rec` membaca angka penanda, bukan mengulang OCR not. Tahap ini tidak mengubah `digits.json`, `curves.json` atau alignment.
 
 - `data/interpreted/<sampel>/triplets.json`: `lines[].triplets` berisi kelompok diterima. `digit_ids` dan `beam_ids` berlaku pada `line_id` yang sama. `duration_multiplier` menyimpan rasio 2/3 sebagai pembilang dan penyebut, bukan durasi absolut.
 - `review_candidates` menyimpan kelompok meragukan beserta `review_reasons` tanpa rasio. `unpaired_markers` berisi bentuk tegak yang tidak mempunyai dua lengan pengapit yang cocok; bentuk ini belum dibaca OCR.
@@ -89,7 +85,7 @@ Setelah tahap 1–4 dan 5A, buka [07b_triplet_detection.ipynb](notebooks/07b_tri
 
 ## Menjalankan tahap 7C — penyempurnaan alignment
 
-Setelah tahap 6, 7A dan 7B, buka [07c_alignment_refinement.ipynb](notebooks/07c_alignment_refinement.ipynb), kembali ke kernel `.venv` dan pilih **Run All**. Tidak ada pelatihan atau OCR ulang. Tahap 6 dan 7C memakai [solver yang sama](src/notation_detection/alignment.py). Tahap 7C hanya membaca baseline `data/aligned/`.
+Setelah tahap 6, 7A dan 7B, buka [07c_alignment_refinement.ipynb](notebooks/07c_alignment_refinement.ipynb) dan pilih **Run All**. Tidak ada pelatihan atau OCR ulang. Tahap 6 dan 7C memakai [solver yang sama](src/notation_detection/alignment.py). Tahap 7C hanya membaca baseline `data/aligned/`.
 
 - `data/interpreted/<sampel>/notation.json` menggabungkan digit, titik, beam, birama, kurva, triplet dan pasangan baru per bait. `changes` mencatat perubahan anggota berdasarkan `lyric_id`; `conflicts` menandai kurva yang terpecah atau tidak mendapat pasangan lengkap. `pending_curve_ids` berbeda dari peringatan pada lirik.
 - `confirmed_ties` di notebook kosong secara default. Hanya setelah memeriksa gambar, tambahkan tuple `(nama_sampel, line_id, curve_id)` ke set tersebut. Hanya `tie_candidate` yang boleh dikonfirmasi. Periksa kembali ID jika deteksi berubah. Tanpa konfirmasi, nada sama tidak memaksa lirik digabung.
@@ -98,7 +94,7 @@ Setelah tahap 6, 7A dan 7B, buka [07c_alignment_refinement.ipynb](notebooks/07c_
 
 ## Menjalankan tahap 8A — analisis font 48 pt
 
-Buka [08a_parnumation_analysis.ipynb](notebooks/08a_parnumation_analysis.ipynb) dengan kernel `.venv` dan pilih **Run All**. Tahap ini mandiri, tanpa OCR atau `notation.json`. Jika dependensi belum tersedia, jalankan `.venv/bin/python -m pip install fonttools Pillow numpy`.
+Buka [08a_parnumation_analysis.ipynb](notebooks/08a_parnumation_analysis.ipynb) dengan kernel `.venv` dan pilih **Run All**. Tahap ini mandiri, tanpa OCR atau `notation.json`.
 
 - Not memakai `assets/fonts/Parnumation3.0.ttf`. Lirik memakai Arial reguler dari `/System/Library/Fonts/Supplemental/Arial.ttf`. Untuk lokasi lain, jalankan `export ARIAL_TTF="/lokasi/Arial.ttf"` sebelum memulai Jupyter. Tidak ada substitusi font.
 - Di `data/debug/parnumation/`, lihat `character_map.png`, `octave_experiments.png`, `beam_experiments.png` dan `legato_experiments.png`. Titik tengah pada **label** menandai spasi. Panel hanyalah simulasi 144 dpi.
@@ -130,12 +126,6 @@ Jalankan [08d_render_validation.ipynb](notebooks/08d_render_validation.ipynb) se
 
 ## Menjalankan tahap 9A — ekspor PowerPoint
 
-Instal dependensi di lingkungan utama:
-
-```bash
-.venv/bin/python -m pip install -r requirements-pptx.txt
-```
-
 Setelah 8C, periksa hasil 8D lalu buka [09a_pptx_export.ipynb](notebooks/09a_pptx_export.ipynb) dengan kernel `.venv` dan pilih **Run All**. Notebook memakai seluruh `data/output/*/layout.json` dan `font_metrics.json` dari 8A. Hasil ekspor sebelumnya ditimpa, jadi simpan salinan sebelum menyunting.
 
 - `data/output/notation.pptx`: semua sampel dalam urutan numerik. `data/output/<sampel>/<sampel>.pptx`: presentasi terpisah per gambar.
@@ -144,7 +134,7 @@ Setelah 8C, periksa hasil 8D lalu buka [09a_pptx_export.ipynb](notebooks/09a_ppt
 
 ## Menjalankan tahap 9B — validasi visual PowerPoint
 
-Setelah 8C, 8D dan 9A, perbarui dependensi dengan `.venv/bin/python -m pip install -r requirements-pptx.txt`. Buka [09b_powerpoint_validation.ipynb](notebooks/09b_powerpoint_validation.ipynb) di `.venv` dan pilih **Run All**. Gunakan semua hasil dari proses yang sama.
+Setelah 8C, 8D dan 9A, buka [09b_powerpoint_validation.ipynb](notebooks/09b_powerpoint_validation.ipynb) di `.venv` dan pilih **Run All**. Gunakan semua hasil dari proses yang sama.
 
 - Di macOS, pasang kedua font dan Microsoft PowerPoint. Izinkan aplikasi yang menjalankan Jupyter mengontrol PowerPoint melalui **Privacy & Security → Automation** bila diminta. Notebook membuka salinan sementara `data/output/notation.pptx`, mengekspornya ke PDF dan hanya menutup salinan tersebut.
 - Alternatif tanpa otomasi: ekspor presentasi gabungan dari PowerPoint sebagai PDF slide penuh, satu slide per halaman, tanpa margin cetak. Atur `POWERPOINT_PDF` ke jalur PDF sebelum memulai kernel. Hapus variabel untuk kembali ke ekspor otomatis. Asal PDF manual tidak dapat diverifikasi.
@@ -152,7 +142,7 @@ Setelah 8C, 8D dan 9A, perbarui dependensi dengan `.venv/bin/python -m pip insta
 
 ## Menjalankan tahap 10A — profil template Mazmur
 
-Letakkan `Mzm BPI 3 Januari 2027.pptx` di akar proyek. Instal `requirements-pptx.txt` di `.venv`, lalu jalankan [10a_template_analysis.ipynb](notebooks/10a_template_analysis.ipynb) dengan kernel tersebut. Tidak perlu menjalankan OCR, layout atau ekspor 9A terlebih dahulu.
+Letakkan `Mzm BPI 3 Januari 2027.pptx` di akar proyek, lalu jalankan [10a_template_analysis.ipynb](notebooks/10a_template_analysis.ipynb) di `.venv`. Tidak perlu menjalankan OCR, layout atau ekspor 9A terlebih dahulu.
 
 - Default: PowerPoint macOS membuka salinan sementara dan mengekspor PDF. Instal Parnumation 3 dan Arial pada perangkat ekspor. Bila perlu, izinkan Automation seperti pada 9B. Alternatif: atur `TEMPLATE_PDF` sebelum menjalankan Jupyter ke **PDF lengkap** dari presentasi acuan yang sama, bukan PDF gabungan hasil 9B.
 - [Profil Mazmur](assets/templates/mazmur.json) menyimpan gaya dan baseline dalam poin, tanpa teks lagu. `Run All` menulis ulang profil. Untuk acuan lain, ubah `reference`, `slide_number` (mulai 1) dan `profile_name` sekaligus.
@@ -168,7 +158,7 @@ Dengan kernel `.venv`, jalankan [10b_template_layout.ipynb](notebooks/10b_templa
 
 ## Menjalankan tahap 10C — PowerPoint Mazmur
 
-Jalankan [10c_template_pptx.ipynb](notebooks/10c_template_pptx.ipynb) di `.venv` setelah 10B dengan `requirements-pptx.txt`. Gunakan profil dan metrik font 8A yang sama. **Run All** menulis ulang keluaran bertema berikut:
+Jalankan [10c_template_pptx.ipynb](notebooks/10c_template_pptx.ipynb) di `.venv` setelah 10B. Gunakan profil dan metrik font 8A yang sama. **Run All** menulis ulang keluaran bertema berikut:
 
 - Gabungan: `data/output/templates/mazmur/notation.pptx`.
 - Per gambar: `data/output/templates/mazmur/<sampel>/<sampel>.pptx`.

@@ -1,0 +1,18 @@
+# Python 3.11 — JupyterLab and notebook kernel
+jupyterlab==4.7.0
+ipykernel==7.4.0
+
+# Image processing and OCR share one cv2 provider.
+numpy==2.3.5
+opencv-contrib-python==4.10.0.84
+Pillow==13.0.0
+matplotlib==3.11.2
+paddlepaddle==3.3.1
+paddleocr==3.8.0
+paddlex[ocr-core]==3.8.0
+
+# Font metrics, editable slides and native PDF validation
+fonttools==4.69.1
+lxml==6.2.1
+python-pptx==1.0.2
+pypdfium2==5.16.1
