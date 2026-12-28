@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 10D, validasi visual PowerPoint Mazmur terhadap pratinjau 10B dan profil slide acuan 10A.
+**Status:** tahap 10E, ekspor Mazmur dengan koreksi spasi glyph dan sambungan kurva berdasarkan render PowerPoint. Gunakan `data/output/templates/mazmur/calibrated/notation.pptx` untuk hasil terkoreksi.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -182,6 +182,16 @@ Jalankan [10d_template_validation.ipynb](notebooks/10d_template_validation.ipynb
 
 Buka `data/debug/templates/mazmur/pptx/validation/metrics.json`. `summary.review_pages` berisi nomor halaman gabungan. Cari `sample` dan `slide` pada `pages` untuk membuka `<sampel>/slide_NN.png` di folder validasi. Lihat `_diff.png` untuk tinta hilang (merah) atau tambahan (biru), dan `_review.png` bila ada temuan per simbol. [Metode dan toleransi 10D](FLOW.md#step-10d--validasi-visual-mazmur).
 
+## Menjalankan tahap 10E — koreksi tipografi PowerPoint
+
+Setelah 10D, buka [10e_powerpoint_typography.ipynb](notebooks/10e_powerpoint_typography.ipynb) di `.venv`. Jalankan dengan font dan versi PowerPoint yang sama, Mac tidak terkunci. Tahap ini memerlukan PDF asli 10D, laporan dan PNG 10D, layout dan pratinjau 10B, serta metrik 8A. Ekspor 10C tidak ditimpa.
+
+- PPTX gabungan: `data/output/templates/mazmur/calibrated/notation.pptx`. Per sampel: `calibrated/<sampel>/<sampel>.pptx` di bawah direktori Mazmur yang sama.
+- Perbandingan sebelum dan sesudah: `data/debug/templates/mazmur/pptx/calibrated/metrics.json`. Panel kurva dalam subfolder sampel menampilkan 10B, 10D, lalu 10E dari atas ke bawah.
+- Mode manual: `MAZMUR_PDF` menunjuk PDF asli 10C untuk kalibrasi. Jalankan sampai sel ekspor, ekspor **PPTX terkoreksi** menjadi PDF di PowerPoint, atur `os.environ['MAZMUR_CALIBRATED_PDF']` ke path PDF baru dalam kernel, lalu lanjutkan sel render dan audit. Jangan memakai PDF yang sama untuk keduanya.
+
+Lihat [metode kalibrasi](FLOW.md#step-10e--koreksi-tipografi-powerpoint). Ulangi kalibrasi bila renderer atau font berubah.
+
 ## Keputusan utama
 
 - Gunakan OpenCV untuk bentuk dan tata letak, PaddleOCR untuk membaca angka dan lirik, lalu analisis hubungan antarelemen berdasarkan koordinat. Pengenalan simbol musik (OMR) membutuhkan konteks yang tidak diberikan OCR teks saja.
@@ -295,6 +305,8 @@ flowchart TD
     E10 --> V10[10D. Validasi terhadap acuan]
     L10 --> V10
     T10 --> V10
+    V10 --> C10[10E. Koreksi tipografi dan audit ulang]
+    L10 --> C10
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -398,6 +410,7 @@ notation_detection/
 │   ├── template_style.py # Ekstraksi gaya dan baseline tahap 10A
 │   ├── template_layout.py # Tata letak Mazmur tahap 10B
 │   ├── template_validation.py # Validasi render Mazmur 10D
+│   ├── powerpoint_typography.py # Kalibrasi advance dan sambungan 10E
 │   ├── analysis/        # spatial.py, notation.py
 │   ├── exporters/       # json_exporter.py, text_exporter.py, html_exporter.py
 │   ├── models/          # bounding_box.py, symbol.py, note.py, lyric.py, score.py
@@ -421,4 +434,4 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 7. **Simbol kompleks.** Periksa lengkungan lintas birama pada sampel 4, 6, 8 dan celah samar sampel 6 (7A), lalu triplet pada sampel 5 (7B). Bandingkan penyelarasan sebelum dan sesudah informasi simbol ditambahkan (7C).
 8. **Parnumation.** Ukur kedua font (8A), susun kode (8B), tata letak (8C), lalu bandingkan dengan gambar sumber (8D).
 9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).
-10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), lalu validasi hasil terhadap acuan (10D).
+10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), validasi render (10D), lalu koreksi tipografi dan ukur ulang (10E).

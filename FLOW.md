@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–10D sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Tahap 8A–10D memakai `.venv`. Tahap 10A menganalisis presentasi acuan, 10B menyusun layout, 10C mengekspor PPTX terpisah dari 9A dan 10D memeriksa render PowerPoint.
+**Tahap 1–10E sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Tahap 8A–10E memakai `.venv`. Tahap 10A menganalisis presentasi acuan, 10B menyusun layout, 10C mengekspor PPTX, 10D memeriksa render PowerPoint dan 10E mengoreksi tipografi pada ekspor terpisah.
 
 Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, **Python (notation OCR)** untuk 7B, lalu `.venv` untuk 7C. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -55,6 +55,8 @@ flowchart TD
     E10 --> V10[10D. Validasi terhadap acuan]
     L10 --> V10
     T10 --> V10
+    V10 --> C10[10E. Koreksi tipografi dan audit ulang]
+    L10 --> C10
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -85,6 +87,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 10B | Penataan ulang lintas baris, optimasi jalur DAG dan mask tinta | Apakah pasangan muat pada baseline acuan tanpa memutus kelompok musik? |
 | 10C | Pemetaan gaya RGB, penempatan absolut DrawingML dan audit round-trip | Apakah teks, warna, urutan dan koordinat Mazmur tersimpan tanpa perubahan? |
 | 10D | Transformasi PDF, pemeriksaan RGB, mask luminans dan proyeksi garis | Apakah render asli mempertahankan gaya 10A dan tinta 10B? |
+| 10E | Median advance PDF, tracking DrawingML dan kompensasi sambungan | Apakah pergeseran glyph dan celah kurva berkurang pada ambang 10D yang sama? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1146,3 +1149,37 @@ flowchart TD
 **Hasil sembilan sampel — PowerPoint 16.87.** Pada 13 slide, 30 objek not dan 316 objek lirik cocok dengan pemeriksaan teks, font, ukuran, warna dan posisi. Deviasi maksimum baseline 0,48 pt. Tiga tanda hubung dibaca sebagai U+0002. Audit 760 wilayah simbol menandai 24 `ink_loss` dan tiga `stroke_gap` pada kurva halaman 5, 8 dan 12 (2, 2 dan 1 piksel). Dari 875.828 piksel tinta acuan, 6.035 berada di luar toleransi; 5.563 dari 874.464 piksel tinta PDF merupakan tambahan. Halaman 5, 8, 10 dan 12 melampaui kedua ambang global. Total 12 halaman perlu diperiksa, hanya halaman 4 tanpa temuan render. `ink_loss` mengukur perbedaan piksel, bukan jumlah karakter hilang.
 
 **Batas.** Untuk profil tinta terang pada latar gelap. Kotak simbol mungkin mencakup tinta tetangga. PDF yang memecah run menjadi beberapa objek bisa menggeser pasangan berikutnya. Hasil hanya berlaku untuk renderer yang tercatat, bukan seluruh perangkat atau mode presentasi.
+
+## Step 10E — Koreksi tipografi PowerPoint
+
+[Notebook](notebooks/10e_powerpoint_typography.ipynb) · [Kalibrasi](src/notation_detection/powerpoint_typography.py) · [Eksportir](src/notation_detection/pptx_export.py)
+
+```mermaid
+flowchart TD
+    A[10D. PDF asli PowerPoint] --> B[Median jarak asal glyph not]
+    C[8A. Advance dan batas glyph] --> D[Hitung tracking dan koreksi kurva]
+    B --> D
+    L[10B. Baris dan token] --> D
+    D --> E[Ekspor PPTX baru dan audit run]
+    E --> F[Render PowerPoint]
+    G[10D. Wilayah simbol dan metrik awal] --> H[Bandingkan dengan PNG 10B]
+    F --> H
+    H --> I[Laporan sebelum dan sesudah]
+```
+
+**Diagnosis.** Posisi awal kotak teks sudah benar, tetapi langkah antar-glyph berbeda. Di PowerPoint 16.87, 28,752 pt per slot dibandingkan 28,8046875 pt dari 8A menghasilkan pergeseran sekitar 1,63 pt setelah 31 langkah. Kerning Arial merapatkan `Tu` dan `Ya` dibandingkan penjumlahan advance 10B. Pada tiga kurva panjang, ujung `z` tidak mencapai awal `x`.
+
+| Metode | Implementasi dan parameter |
+|---|---|
+| Estimasi median | `measure_advance` memakai `FPDFText_GetCharOrigin` pada baseline Parnumation 3 di PDF 10D. Ambil median selisih X berurutan satu baris antara 0,5 dan 1,5 kali lebar slot desain untuk menyingkirkan prefiks lebar nol dan lompatan akibat spasi yang digabungkan. |
+| Tracking per fragmen | `tracking_runs` menghitung `spc = round(100 × (advance_desain − advance_PDF) × (jumlah_slot − 1) / max(1, jumlah_karakter − 1))`. Satuan `spc` = 0,01 pt. Prefiks ikut menerima tracking meski tidak menambah slot. |
+| Kompensasi sambungan | Untuk kurva panjang, hitung kekurangan lebar `advance + xmin(x) − xmax(z)` = 1229 − 2 − 1200 = 27 unit font. Pada 48 pt koreksi 0,63 pt. Kurangi jarak sesudah karakter dasar di slot `z`, kembalikan sebelum slot `c`. Bagian tengah bergeser ke kiri tanpa menggeser not sesudahnya. |
+| Kerning lirik | `_calibrate` menetapkan `kern=400000` (ambang 4.000 pt) agar Arial 48 pt memakai advance tanpa kerning seperti 10B. Tidak ada perubahan ukuran huruf atau isi token. |
+| Audit multi-run | `audit_pptx` memeriksa teks gabungan, setiap run, `spc` dan `kern`. `_text_groups` menggabungkan bagian PDF not berurutan dengan font sama dan selisih baseline ≤0,01 pt, bukan token lirik. Untuk grup terpecah, bandingkan karakter nonspasi karena run khusus spasi bisa absen dari PDF. Spasi tetap diperiksa persis dalam PPTX. |
+| Perbandingan berpasangan | `inspect_template` memeriksa semua halaman terhadap PNG 10B memakai wilayah simbol, skala 144 dpi dan toleransi 10D yang sama. Tidak ada pergeseran gambar untuk menutupi selisih. Panel kurva menyandingkan 10B, 10D dan 10E secara vertikal. |
+
+**Keluaran.** `data/output/templates/mazmur/calibrated/` berisi PPTX gabungan dan per sampel. `data/debug/templates/mazmur/pptx/calibrated/metrics.json` memuat `before` dari 10D, `summary` hasil koreksi dan `pages` beserta bukti tiap simbol. PDF otomatis dan gambar audit berada di folder laporan tersebut.
+
+**Hasil PowerPoint 16.87.** Sembilan sampel, 13 slide, 346 kotak teks dan 760 wilayah simbol. Dengan toleransi yang sama, halaman review turun dari 12 menjadi 0, `ink_loss` dari 24 menjadi 0, `stroke_gap` dari 3 menjadi 0. Piksel hilang di luar toleransi turun dari 6.035 menjadi 0 dan piksel tambahan dari 5.563 menjadi 0. Deviasi maksimum baseline tetap 0,48 pt. Kurva yang diperiksa ulang berada pada halaman gabungan 5, 8 dan 12.
+
+**Batas.** Kalibrasi ini khusus renderer dan font yang diukur. Selisih dalam toleransi tidak berarti raster identik, atau hasil OCR dan relasi not–lirik sudah benar.

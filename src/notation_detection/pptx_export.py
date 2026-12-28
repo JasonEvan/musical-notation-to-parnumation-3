@@ -1,11 +1,14 @@
 """Export 8C and 10B point coordinates as editable PowerPoint text boxes."""
 
+from copy import deepcopy
 from pathlib import Path
 
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.util import Pt
+
+from .powerpoint_typography import tracking_runs
 
 # Quick Look can wrap a text box at its exact design advance despite wrap=none.
 # Leave room on the right only; left alignment keeps the original anchor.
@@ -47,6 +50,24 @@ def _add_text(slide, name, text, x, baseline, width, font, size, color):
         style.size = Pt(size)
         style.bold = style.italic = False
         style.color.rgb = color
+    return paragraph
+
+
+def _calibrate(paragraph, row, layout, metrics):
+    run = paragraph.runs[0]
+    if row is None:
+        # 10B sums unkerned Arial advances. Set the kerning threshold above 48 pt.
+        run._r.get_or_add_rPr().set('kern', '400000')
+        return
+    runs = tracking_runs(row, layout['slot_pt'], layout['native_slot_pt'],
+                         metrics['fonts']['notation']['glyphs'])
+    for i, (text, spacing) in enumerate(runs):
+        if i:
+            template = run._r.get_or_add_rPr()
+            run = paragraph.add_run()
+            run._r.insert(0, deepcopy(template))
+        run.text = text
+        run._r.get_or_add_rPr().set('spc', str(spacing))
 
 def export_pptx(layouts, metrics, destination):
     """Write the supplied layouts in order, with a fresh slide for each page."""
@@ -80,8 +101,11 @@ def export_pptx(layouts, metrics, destination):
             fill = slide.background.fill
             fill.solid()
             fill.fore_color.rgb = background
+            rows = iter(page['rows'])
             for name, role, text, x, baseline, width in _boxes(page):
-                _add_text(slide, name, text, x, baseline, width, fonts[role], layout['size_pt'], colors[role])
+                paragraph = _add_text(slide, name, text, x, baseline, width, fonts[role], layout['size_pt'], colors[role])
+                if 'native_slot_pt' in layout:
+                    _calibrate(paragraph, next(rows) if role == 'notation' else None, layout, metrics)
     if not deck.slides:
         raise ValueError('No slides to export')
     deck.save(destination)

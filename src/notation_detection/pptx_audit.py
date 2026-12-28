@@ -9,6 +9,7 @@ from pptx.enum.text import MSO_AUTO_SIZE, MSO_ANCHOR, PP_ALIGN
 from pptx.util import Pt
 
 from .pptx_export import RIGHT_ALLOWANCE
+from .powerpoint_typography import tracking_runs
 
 
 def audit_pptx(path, sources, metrics):
@@ -23,6 +24,7 @@ def audit_pptx(path, sources, metrics):
         assert len({shape.name for shape in slide.shapes}) == len(slide.shapes)
         assert str(slide.background.fill.fore_color.rgb) == layout.get('background', '#FFFFFF')[1:].upper()
         items = []
+        rows = iter(page['rows'])
         for row in page['rows']:
             items.append(('notation', row['code'], row['x'], row['width'], row['baseline']))
             for verse in row['lyrics']:
@@ -34,10 +36,18 @@ def audit_pptx(path, sources, metrics):
             assert tf.vertical_anchor == MSO_ANCHOR.TOP
             assert (tf.margin_left, tf.margin_right, tf.margin_top, tf.margin_bottom) == (0,0,0,0)
             paragraph, = tf.paragraphs
-            run, = paragraph.runs
+            runs = paragraph.runs
+            if 'native_slot_pt' in layout and role == 'notation':
+                expected_runs = tracking_runs(next(rows), layout['slot_pt'], layout['native_slot_pt'],
+                                              metrics['fonts']['notation']['glyphs'])
+                assert [(r.text, int(r._r.rPr.get('spc'))) for r in runs] == expected_runs
+            else:
+                run, = runs
+                if 'native_slot_pt' in layout:
+                    assert run._r.rPr.get('kern') == '400000'
             assert paragraph.alignment == PP_ALIGN.LEFT
             expected_color = layout.get('styles', {}).get(role, {}).get('color', '#17202A')
-            for style in (paragraph.font, run.font):
+            for style in (paragraph.font, *(r.font for r in runs)):
                 assert style.name == layout['fonts'][role] and style.size == Pt(layout['size_pt'])
                 assert style.bold is False and style.italic is False
                 assert str(style.color.rgb) == expected_color[1:].upper(), shape.name

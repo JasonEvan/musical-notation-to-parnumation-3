@@ -71,6 +71,24 @@ def _fill(obj):
     return f'#{r:02X}{g:02X}{b:02X}' if alpha == 255 else None
 
 
+def _text_groups(objects, notation_font):
+    """Reassemble notation split by tracking changes; never combine lyric tokens."""
+    group = []
+    for obj in objects:
+        if notation_font and obj.get_font().get_base_name().split('+')[-1] == notation_font:
+            if group and abs(group[0].get_matrix().f - obj.get_matrix().f) > 0.01:
+                yield group
+                group = []
+            group.append(obj)
+        else:
+            if group:
+                yield group
+                group = []
+            yield [obj]
+    if group:
+        yield group
+
+
 def check_objects(page, layout, fragment, profile=None):
     """Match in drawing order. The PDF text layer is not a lossless PPTX string."""
     fonts = {'notation': 'Parnumation3', 'lyrics': 'ArialMT'}
@@ -80,24 +98,30 @@ def check_objects(page, layout, fragment, profile=None):
     records = []
     text_page = page.get_textpage()
     try:
-        for index, (expected, obj) in enumerate(zip_longest(_expected(fragment), objects), 1):
-            if expected is None or obj is None:
+        groups = _text_groups(objects, fonts['notation'] if 'native_slot_pt' in layout else None)
+        for index, (expected, group) in enumerate(zip_longest(_expected(fragment), groups), 1):
+            if expected is None or group is None:
                 reason = 'extra_object' if expected is None else 'missing_object'
                 records.append(dict(index=index, reasons=[reason]))
                 continue
             role, text, x, baseline = expected
-            obj.textpage = text_page
-            extracted = obj.extract()
+            obj = group[0]
+            for part in group:
+                part.textpage = text_page
+            extracted = ''.join(part.extract() for part in group)
             font = obj.get_font().get_base_name().split('+')[-1]
             matrix = obj.get_matrix()
             size = obj.get_font_size()
             dx = matrix.e - x
             dy = layout['height'] - matrix.f - baseline
             sizes = [size * hypot(matrix.a, matrix.b), size * hypot(matrix.c, matrix.d)]
+            for part in group[1:]:
+                m = part.get_matrix()
+                sizes.extend([part.get_font_size()*hypot(m.a, m.b), part.get_font_size()*hypot(m.c, m.d)])
             reasons = []
             if profile:
                 color = _fill(obj)
-                if color != profile['styles'][role]['color']:
+                if color != profile['styles'][role]['color'] or any(_fill(p) != color for p in group[1:]):
                     reasons.append('text_color')
             if font != fonts[role]:
                 reasons.append('font')
@@ -107,12 +131,17 @@ def check_objects(page, layout, fragment, profile=None):
                 reasons.append('position')
             # PDFium substitutes U+0002 for some end-of-line discretionary hyphens.
             soft = text == '-' and extracted.strip() == chr(2)
-            if not soft and extracted.split() != text.split():
+            # A spacing-only run may have no PDF object; the PPTX audit checks exact spaces.
+            matches = (''.join(extracted.split()) == ''.join(text.split()) if len(group) > 1
+                       else extracted.split() == text.split())
+            if not soft and not matches:
                 reasons.append('text')
             records.append(dict(index=index, role=role, font=font, size_pt=sizes, dx_pt=dx,
                                 dy_pt=dy, pdf_hyphen=soft, reasons=reasons))
             if profile:
                 records[-1]['color'] = color
+            if len(group) > 1:
+                records[-1]['pdf_parts'] = len(group)
     finally:
         text_page.close()
     return records

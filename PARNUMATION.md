@@ -72,6 +72,10 @@ Kode acuan memakai `J` dan `j`, serta `(` sebagai karakter akhir. Pada Parnumati
 
 [Audit visual 10D](FLOW.md#step-10d--validasi-visual-mazmur) memeriksa `Parnumation3` dan `ArialMT` pada PDF, termasuk warna dan posisi terhadap profil. `stroke_gap` menandai kemungkinan garis terputus walaupun selisih tinta global kecil. Periksa `_review.png` sebelum mengubah kode beam atau triol; selisih raster tidak otomatis berarti kesalahan encoding.
 
+## Koreksi tipografi 10E
+
+[Kalibrasi PowerPoint](FLOW.md#step-10e--koreksi-tipografi-powerpoint) mempertahankan kode 10B, termasuk spasi dalam beam. Satu kotak not bisa memuat beberapa run dengan jarak karakter berbeda untuk menyambung `z`, `x` dan `c`. Jangan meratakan pengaturan **Character Spacing** seluruh baris setelah ekspor; koreksi lokal dapat hilang. Setelah mengubah jumlah slot atau prefiks, ekspor ulang dari layout.
+
 ## Validasi PowerPoint 9B
 
 [Audit 9B](FLOW.md#step-9b--validasi-visual-powerpoint) memeriksa nama PostScript `Parnumation3` dan `ArialMT` dalam PDF keluaran PowerPoint, bukan sekadar nama font yang diminta dalam PPTX. Jika muncul `font`, periksa instalasi font pada perangkat ekspor. Untuk `stroke_gap`, bandingkan PNG native dengan PNG 8C dan lokasi simbol pada laporan 8D. Gunakan PPTX asli untuk mengedit kode: ekstraksi PDF tidak mempertahankan seluruh spasi.
