@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 11E tersedia melalui [ekspor dan unduhan](README.md#ekspor-dan-unduhan-11e).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
+**Tahap 11F: [pengujian end-to-end](README.md#pengujian-end-to-end-11f).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
 
 Jalankan **Run All** berurutan dengan satu kernel Python 3 dari `.venv`, termasuk ketika menjalankan PaddleOCR di 5A, 5B dan 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -64,6 +64,7 @@ flowchart TD
     S11 --> E11[11D. Editor dan pratinjau slide]
     S11 --> X11[11E. Unduh hasil atau gabungkan PPTX]
     E11 -->|Simpan revisi| X11
+    X11 --> T11[11F. Pengujian end-to-end]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -101,6 +102,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 11C.1 | OCR-guided segmentation, vertical projection profile dan pengenalan ulang digit | Apakah satu komponen benar-benar memuat beberapa not? |
 | 11D | Overlay koordinat asli, koreksi terstruktur, render Pillow dan revisi berversi | Bisakah not, simbol dan lirik dikoreksi tanpa OCR ulang atau kehilangan sumber? |
 | 11E | Pemilihan revisi, komposisi layout berurutan dan audit PPTX | Apakah hasil yang diunduh mempertahankan koreksi, urutan slide dan kalibrasi 10E? |
+| 11F | Klien Flask paralel, OCR nyata, pembandingan kode dan XML, waktu dan RSS | Apakah antrean terisolasi, kesalahan tertangani, dan ekspor sesuai acuan? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1387,3 +1389,37 @@ flowchart TD
 4. **Kalibrasi dan audit.** [Pipeline](src/notation_detection/pipeline.py) memeriksa profil 960 × 540 pt, latar hitam, gaya emas 48 pt, versi font dan lebar slot terhadap profil Mazmur dan kalibrasi 10E. Eksportir membangun ulang kotak teks beserta tracking dan kompensasi sambungan, bukan menempelkan PNG. Audit membaca kembali PPTX di memori untuk membandingkan halaman, teks, posisi, font, warna dan run dengan layout berurutan. Ketidakcocokan profil atau kegagalan pemeriksaan audit menolak unduhan (422).
 
 **Batas dan evaluasi.** Gabungan hanya untuk PPTX, tanpa pekerjaan baru atau font tertanam. Uji dengan gambar multihalaman dan gambar yang sudah dikoreksi dalam dua urutan; bandingkan isi slide dengan PPTX masing-masing. Pastikan teks dan JSON mengikuti revisi, dan pilihan duplikat atau kalibrasi berbeda tidak menghasilkan presentasi.
+
+## Step 11F — Pengujian end-to-end
+
+[Pengujian](tests/test_end_to_end.py) · [Cara menjalankan](README.md#pengujian-end-to-end-11f)
+
+```mermaid
+flowchart TD
+    A[Klien uji Flask dan folder sementara] --> B{Unggahan valid?}
+    B -->|Tidak| C[HTTP 400 tanpa pekerjaan baru]
+    B -->|Ya| D[Tiga permintaan bersamaan, satu worker OCR]
+    D --> E{Isi gambar}
+    E -->|Putih polos| F[Gagal terisolasi, unduhan ditolak]
+    E -->|Sampel 1–9| G[Bandingkan kode 8B dan XML 10E]
+    E -->|Sampel 10| H[Periksa digit berdempetan dan kode beam]
+    E -->|Latihan sintetis| I[Pratinjau, simpan dan tolak revisi usang]
+    G --> J[Periksa urutan slide gabungan]
+    H --> J
+    I --> J
+    D --> K[Catat waktu dan puncak RSS hingga antrean selesai]
+```
+
+### Metode dan kontrak
+
+1. **Isolasi dan konkurensi.** `create_app` memakai direktori sementara. Tiga klien menunggu pada `Barrier` sebelum mengirim dua kelompok berisi lima sampel dan satu kelompok berisi dua gambar bernama sama. Satu worker memproses pekerjaan bergantian. Setelah antrean selesai, cocokkan 12 ID unik dengan riwayat serta byte gambar sampel dengan unduhan sumber.
+2. **Kegagalan sebelum dan sesudah antrean.** Permintaan tanpa gambar, berkas nol byte, batch berisi gambar rusak, ekstensi keliru, crop setinggi gambar dan 11 berkas harus ditolak tanpa riwayat baru. PNG putih polos lolos validasi berkas tetapi harus berakhir `failed`, memiliki pesan kesalahan, dan tidak bisa diunduh sebagai PPTX (409). Gambar valid dengan nama sama tetap diproses.
+3. **Gambar di luar bank.** Pillow menggambar latihan tangga nada dan suku kata solmisasi dengan Parnumation 3 serta Arial. Pastikan hash tidak terdaftar, crop otomatis nol, kode tujuh digit tepat dan baris lirik tersedia. Koreksi not pertama hanya mengubah pratinjau sampai disimpan. Periksa konflik revisi lama, TXT, kedua JSON, dan kesetaraan slide gabungan dengan ekspor individual.
+4. **Regresi dan pembandingan.** Periksa sepuluh PPTX dan jumlah halaman terhadap status. Sampel 10 diperiksa terhadap 18 digit dan kelompok `k5j65`. Dengan `CHECK_NOTEBOOKS=1`, bandingkan kode setiap baris sampel 1–9 terhadap 8B dan isi `ppt/slides/slideN.xml` terhadap ekspor 10E. Gabungan sepuluh sampel harus sama urutannya dengan gabungan acuan sembilan sampel diikuti sampel 10. Metadata ZIP dan waktu pembuatan tidak dibandingkan.
+5. **Pengukuran.** `perf_counter` mengukur waktu dari peluncuran klien sampai worker menuntaskan antrean, termasuk pemuatan model, bukan waktu revisi dan pembandingan. `ru_maxrss` adalah puncak memori seluruh proses uji hingga saat itu, dikonversi dari byte di macOS atau KiB di Linux. Angka ini bukan konsumsi tambahan per gambar.
+
+### Hasil acuan lokal
+
+Pada macOS arm64, CPU dan model tersimpan lokal, antrean 12 pekerjaan selesai dalam 99,16 detik dengan puncak RSS 673,0 MiB. Sepuluh sampel menghasilkan 14 slide, gambar sintetis satu slide, dan gambar putih gagal sesuai harapan. Kode dan 13 slide sampel 1–9 cocok dengan acuan notebook. Dari 11 hasil yang berhasil, 10 masih memerlukan tinjauan.
+
+**Batas.** Klien uji memanggil aplikasi Flask tanpa browser atau jaringan. Kesamaan XML tidak mengukur tampilan PowerPoint native. Gambar sintetis menguji jalur tanpa anotasi, bukan akurasi pada foto atau cetakan baru. Tinjau lirik dan simbol sebelum presentasi.

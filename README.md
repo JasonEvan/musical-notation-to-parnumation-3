@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 11E. Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar, [mengoreksi hasil](#editor-partitur-11d) dan [mengunduh atau menggabungkan slide](#ekspor-dan-unduhan-11e). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
+**Status:** tahap 11F — [pengujian end-to-end](#pengujian-end-to-end-11f). Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar, [mengoreksi hasil](#editor-partitur-11d) dan [mengunduh atau menggabungkan slide](#ekspor-dan-unduhan-11e). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -212,6 +212,18 @@ Klik **Unduh** di hasil konversi, Riwayat, atau editor. Pilih **Slide PowerPoint
 
 Untuk satu presentasi dari beberapa gambar, buka **Riwayat**, centang 2–10 hasil selesai sesuai urutan yang diinginkan, lalu klik **Gabungkan PPTX**. Gunakan ↑ dan ↓ untuk mengubah urutan gambar, lalu klik **Unduh PPTX gabungan**. Setiap gambar menyertakan seluruh slide-nya. `Mazmur-gabungan.pptx` masuk ke lokasi unduhan browser, bukan folder pekerjaan. Pasang Arial dan Parnumation 3 di komputer presentasi. [Metode dan batas 11E](FLOW.md#step-11e--ekspor-dan-unduhan).
 
+## Pengujian end-to-end (11F)
+
+Jalankan dari akar proyek tanpa menyalakan server. Pengujian memakai model OCR asli dan folder pekerjaan sementara. Riwayat lokal tidak disentuh.
+
+```bash
+PYTHONPATH=src:. .venv/bin/python -m unittest discover -s tests -p test_end_to_end.py -v
+```
+
+Untuk ikut membandingkan hasil dengan notebook, tambahkan `CHECK_NOTEBOOKS=1` di depan perintah. Siapkan `data/output/sampel1` sampai `sampel9` dari 8B serta PPTX individual dan gabungan di `data/output/templates/mazmur/calibrated/` dari 10E. Tanpa opsi ini hanya uji pembanding notebook yang dilewati. Dengan opsi aktif, acuan yang hilang membuat uji gagal.
+
+Lihat [metode, hasil dan batas interpretasi](FLOW.md#step-11f--pengujian-end-to-end). Lulus uji ekspor tidak menggantikan pemeriksaan not dan lirik.
+
 ## Konversi dari terminal (11B)
 
 Dari root proyek setelah memasang dependensi dan font seperti pada 11A:
@@ -375,6 +387,7 @@ flowchart TD
     S11 --> E11[11D. Editor dan pratinjau slide]
     S11 --> X11[11E. Unduh hasil atau gabungkan PPTX]
     E11 -->|Simpan revisi| X11
+    X11 --> T11[11F. Pengujian end-to-end]
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -502,6 +515,8 @@ notation_detection/
 │   ├── visualization/   # overlay.py
 │   └── pipeline.py      # API konversi satu gambar
 ├── tests/
+│   ├── test_end_to_end.py     # Unggah, OCR, revisi, ekspor dan pembanding notebook
+│   └── test_touching_digits.py # Regresi digit berdempetan
 ├── notebooks/
 └── requirements.txt
 ```
@@ -520,4 +535,4 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 8. **Parnumation.** Ukur kedua font (8A), susun kode (8B), tata letak (8C), lalu bandingkan dengan gambar sumber (8D).
 9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).
 10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), validasi render (10D), lalu koreksi tipografi dan ukur ulang (10E).
-11. **Aplikasi.** Jalankan satu gambar tanpa notebook (11A), otomatisasi pekerjaan (11B), unggah dari Flask (11C), pisahkan digit berdempetan (11C.1), koreksi partitur melalui pratinjau (11D), lalu unduh hasil atau gabungkan presentasi (11E).
+11. **Aplikasi.** Jalankan satu gambar tanpa notebook (11A), otomatisasi pekerjaan (11B), unggah dari Flask (11C), pisahkan digit berdempetan (11C.1), koreksi partitur melalui pratinjau (11D), unduh hasil atau gabungkan presentasi (11E), lalu uji alur lengkap (11F).
