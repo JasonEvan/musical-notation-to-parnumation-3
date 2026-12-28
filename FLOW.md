@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 11A tersedia sebagai [API Python](src/notation_detection/pipeline.py).** Untuk satu gambar, mulai dari [contoh pemakaian](README.md#konversi-satu-gambar-11a). Notebook 1–10E tetap dipakai untuk eksperimen, evaluasi dan kalibrasi, bukan prasyarat setiap konversi.
+**Tahap 11B tersedia dari [terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py).** Notebook 1–10E tetap dipakai untuk eksperimen, evaluasi dan kalibrasi, bukan prasyarat setiap konversi.
 
 Jalankan **Run All** berurutan dengan satu kernel Python 3 dari `.venv`, termasuk ketika menjalankan PaddleOCR di 5A, 5B dan 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -58,6 +58,7 @@ flowchart TD
     V10 --> C10[10E. Koreksi tipografi dan audit ulang]
     L10 --> C10
     C10 --> P11[11A. API gambar ke PPTX]
+    P11 --> J11[11B. Konversi mandiri per pekerjaan]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -90,6 +91,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 10D | Transformasi PDF, pemeriksaan RGB, mask luminans dan proyeksi garis | Apakah render asli mempertahankan gaya 10A dan tinta 10B? |
 | 10E | Median advance PDF, tracking DrawingML dan kompensasi sambungan | Apakah pergeseran glyph dan celah kurva berkurang pada ambang 10D yang sama? |
 | 11A | Orkestrasi per gambar, bank referensi tersimpan, identifikasi SHA-256, model bersama dan audit PPTX | Bisakah satu berkas dikonversi tanpa notebook, anotasi atau PowerPoint? |
+| 11B | Isolasi UUID, progres berbasis tahap, penulisan atomik dan audit sebelum publikasi | Di tahap mana konversi berhenti dan apakah PPTX siap dibuka? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1226,3 +1228,32 @@ flowchart TD
 5. **Ekspor terpisah.** `result.encode()` menyusun kode ringkas, `result.layout()` menghitung ulang tata letak Mazmur dari partitur saat ini. `result.export_pptx(path)` menjalankan keduanya, menerapkan tracking 10E dan membaca ulang PPTX untuk audit struktur. Digit kosong menghentikan encoding. Metrik [font lokal](src/notation_detection/fonts.py) harus cocok dengan kalibrasi. Audit struktur tidak menggantikan inspeksi overlap raster 10B atau render PowerPoint 10D–10E.
 
 **Regresi.** Bandingkan partitur 7C, kode 8B, tata letak 10B dan XML slide 10E per sampel. Uji juga nama berkas berbeda, sumber tanpa entri bank dan input kosong. Kecocokan dengan keluaran lama menguji refaktor, bukan akurasi pada partitur baru.
+
+## Step 11B — Konversi mandiri per pekerjaan
+
+[CLI](src/notation_detection/__main__.py) · [Pipeline](src/notation_detection/pipeline.py) · [Status](src/notation_detection/jobs.py) · [Cara menjalankan](README.md#konversi-dari-terminal-11b)
+
+```mermaid
+flowchart TD
+    A[Input dan ID pekerjaan] --> B[Preprocessing]
+    B --> C[Segmentasi dan deteksi]
+    C --> D[OCR digit dan lirik]
+    D --> E[Alignment]
+    E --> F[Interpretasi simbol dan partitur]
+    F --> G[Encoding JSON dan TXT]
+    G --> H[Layout Mazmur]
+    H --> I[PPTX sementara dan audit]
+    I --> J[Publikasi PPTX dan status completed]
+    K[Error pada tahap aktif] --> L[Status failed dan hasil parsial]
+    J --> M{Masih ada gambar?}
+    L --> M
+    M -->|Ya| A
+    M -->|Tidak| N[Kode keluar CLI]
+```
+
+### Metode dan kontrak
+
+1. **Isolasi pekerjaan.** `convert()` membuat `data/jobs/<uuid>/` dan menyalin gambar ke `input/`. Pipeline memakai tahap yang sama dengan `process()` 11A, tetapi mempertahankan `processed/`, `segmented/`, `detected/`, `recognized/`, `aligned/` dan `interpreted/` di folder pekerjaan. Tidak ada pencarian hasil dari pekerjaan sebelumnya.
+2. **Progres berbasis tahap.** Saat mulai setiap tahap, simpan `state=running`, `stage`, waktu UTC dan `percent` berupa pembulatan ke bawah dari `100 × jumlah tahap selesai / 9`. Ini bukan estimasi durasi. Tulis ke berkas sementara lalu ganti `status.json` secara atomik sebelum mengirim salinan status ke `on_progress`.
+3. **Ekspor sekali jalan.** Simpan kode 8B ke `output/parnumation.json` dan `.txt`. Teruskan hasil encoding itu ke 10B, simpan `output/layout.json` dengan kalibrasi 10E, lalu ekspor dari layout yang sama. Pindahkan PPTX ke `output/notation.pptx` setelah audit struktur berhasil. Baru saat itu status menjadi `completed` dengan 100%. `needs_review=true` tetap meminta tinjauan musikal meskipun ekspor berhasil.
+4. **Kegagalan.** Exception saat konversi menyisakan tahap terakhir, `state=failed`, jenis dan pesan error serta hasil tahap sebelumnya. Python meneruskan exception; CLI memproses gambar berikutnya dengan model yang sama. Setiap percobaan ulang mendapat ID baru. Ini proses lokal sinkron, bukan antrean latar belakang. Jika proses dihentikan paksa, status terakhir bisa tetap `running`.

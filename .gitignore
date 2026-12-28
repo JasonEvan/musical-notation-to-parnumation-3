@@ -31,6 +31,7 @@ htmlcov/
 /.paddlex/
 /data/debug/
 /data/output/
+/data/jobs/
 /data/train/
 /data/val/
 /data/test/

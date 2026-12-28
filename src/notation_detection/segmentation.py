@@ -137,7 +137,7 @@ def export(data, name, mask, layout, rows):
     save(folder / 'layout.json', layout)
 
 
-def segment(data: Path, transform, *, preview=None):
+def segment(data: Path, transform, *, preview=None, image_name=None):
     data = Path(data)
     if not transform['file'].endswith('_binary.png'):
         raise ValueError("Expected a preprocessing binary filename")
@@ -148,6 +148,8 @@ def segment(data: Path, transform, *, preview=None):
         raise ValueError(f'Empty, full or nonbinary mask: {name}')
     profile, boxes, unit, bands = measure(mask)
     layout, rows = build_layout(name, mask.shape[1], bands, unit, transform)
+    if image_name is not None:
+        layout['image'] = image_name
     coverage = np.zeros(len(profile), dtype=int)
     for row in rows:
         _, y, _, h = row['bbox']

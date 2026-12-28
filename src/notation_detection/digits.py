@@ -180,6 +180,6 @@ def process(data, layout, model, bank, *, exclude_source=None):
                    'decision': r['reason'], 'predictions': {'paddleocr': r['ocr'],
                    'template_matching': r['template']}} for r in rows[name]]
         save(data / 'recognized' / sample / name / 'digits.json',
-             {'image': f'{sample}.png', 'line_id': line['id'], 'notation': f'{name}.png',
+             {'image': layout['image'], 'line_id': line['id'], 'notation': f'{name}.png',
               'model': MODEL_NAME, 'digits': digits})
     return rows

@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 11A. [Konversi satu gambar](#konversi-satu-gambar-11a) langsung dari Python. Hasil gabungan sembilan sampel dari notebook 10E tetap di `data/output/templates/mazmur/calibrated/notation.pptx`.
+**Status:** tahap 11B. [Konversi dari terminal](#konversi-dari-terminal-11b) menyimpan progres dan hasil per gambar. Untuk mengolah partitur di memori, gunakan [API 11A](#konversi-satu-gambar-11a).
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -182,6 +182,22 @@ Setelah 10D, buka [10e_powerpoint_typography.ipynb](notebooks/10e_powerpoint_typ
 
 Lihat [metode kalibrasi](FLOW.md#step-10e--koreksi-tipografi-powerpoint). Ulangi kalibrasi bila renderer atau font berubah.
 
+## Konversi dari terminal (11B)
+
+Dari root proyek setelah memasang dependensi dan font seperti pada 11A:
+
+```bash
+PYTHONPATH=src .venv/bin/python -m notation_detection data/sample/sampel5.png
+```
+
+Tambahkan path gambar lain dipisahkan spasi untuk memprosesnya berurutan. `--crop-top 8` mengganti crop otomatis untuk semua gambar dalam perintah itu. `--jobs-dir folder` mengganti lokasi penyimpanan. Setiap gambar mendapat ID baru, termasuk ketika nama file sama.
+
+- Buka `data/jobs/<id>/output/notation.pptx`. Di sebelahnya ada `parnumation.txt`, `parnumation.json` dan `layout.json`.
+- Lihat `status.json` di folder pekerjaan untuk progres, tahap yang gagal, jumlah slide dan `needs_review`. Jika ada digit yang belum terbaca, periksa `interpreted/<nama-tanpa-ekstensi>/notation.json`. PPTX tidak diterbitkan jika encoding atau audit gagal.
+- Perintah mencetak lokasi PPTX yang berhasil, melanjutkan gambar lain bila ada kegagalan, lalu keluar dengan kode 1 jika ada yang gagal. Folder pekerjaan menyimpan salinan sumber dan hasil antara secara lokal hingga dihapus sendiri.
+
+Dari Python, `folder = pipeline.convert('input.png', on_progress=print)` menjalankan alur yang sama dan mengembalikan `Path` folder pekerjaan. Saat gagal, exception diteruskan setelah status tersimpan. Lihat [alur 11B](FLOW.md#step-11b--konversi-mandiri-per-pekerjaan).
+
 ## Konversi satu gambar (11A)
 
 Dari root proyek dengan `.venv` aktif, jalankan `PYTHONPATH=src python` lalu:
@@ -317,6 +333,7 @@ flowchart TD
     V10 --> C10[10E. Koreksi tipografi dan audit ulang]
     L10 --> C10
     C10 --> P11[11A. API gambar ke PPTX]
+    P11 --> J11[11B. Konversi mandiri per pekerjaan]
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -395,6 +412,7 @@ notation_detection/
 │   ├── static/
 │   └── routes/
 ├── data/
+│   ├── jobs/            # Sumber, status, hasil antara dan ekspor per ID
 │   ├── sample/          # Gambar asli untuk eksperimen
 │   ├── processed/       # Gambar hasil preprocessing dan mask
 │   ├── segmented/       # Potongan baris dan layout.json per gambar
@@ -406,6 +424,8 @@ notation_detection/
 │   ├── debug/           # Overlay deteksi dan hubungan simbol
 │   └── output/          # Hasil ekspor
 ├── src/notation_detection/
+│   ├── __main__.py      # Konversi dari terminal
+│   ├── jobs.py          # Progres dan status pekerjaan
 │   ├── preprocessing.py # Grayscale, crop dan binarisasi
 │   ├── segmentation.py  # Pemisahan dan pemasangan baris
 │   ├── lines.py         # Beam dan birama
@@ -454,4 +474,4 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 8. **Parnumation.** Ukur kedua font (8A), susun kode (8B), tata letak (8C), lalu bandingkan dengan gambar sumber (8D).
 9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).
 10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), validasi render (10D), lalu koreksi tipografi dan ukur ulang (10E).
-11. **Pipeline Python.** Jalankan satu gambar sampai PPTX terkalibrasi tanpa notebook (11A).
+11. **Pipeline Python.** Jalankan satu gambar tanpa notebook (11A), lalu otomatisasi konversi, progres dan penyimpanan per pekerjaan (11B).

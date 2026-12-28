@@ -3,16 +3,18 @@
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 
 from . import curves, digits, dots, lines, lyric_alignment, lyrics, preprocessing, refinement, segmentation, triplets
 from .fonts import font_paths, measure_fonts
+from .jobs import ConversionJob
 from .ocr import get_model
 from .parnumation import encode_score
 from .pptx_audit import audit_pptx
 from .pptx_export import export_pptx
 from .preprocessing import PreprocessConfig
-from .storage import load
+from .storage import load, save
 from .template_layout import layout_template
 
 
@@ -29,13 +31,19 @@ class ConversionResult:
         return encode_score(self.notation)
 
     def layout(self):
-        layout = layout_template(self.notation, self.encode(), self._metrics, self._profile)
+        return self._layout(self.encode())
+
+    def _layout(self, compact):
+        layout = layout_template(self.notation, compact, self._metrics, self._profile)
         layout['native_slot_pt'] = self._native_slot_pt
         return layout
 
     def export_pptx(self, destination):
         """Recompute from the current notation, then verify the editable slide objects."""
-        layouts = [self.layout()]
+        return self._export(self.layout(), destination)
+
+    def _export(self, layout, destination):
+        layouts = [layout]
         path = Path(destination)
         path.parent.mkdir(parents=True, exist_ok=True)
         export_pptx(layouts, self._metrics, path)
@@ -48,7 +56,10 @@ class NotationPipeline:
 
     def __init__(self, assets=None):
         self.assets = Path(assets) if assets is not None else Path(__file__).resolve().parents[2] / 'assets'
-        self.bank = digits.load_bank(self.assets / 'recognition/digits.npz')
+
+    @cached_property
+    def bank(self):
+        return digits.load_bank(self.assets / 'recognition/digits.npz')
 
     @cached_property
     def metrics(self):
@@ -68,6 +79,36 @@ class NotationPipeline:
         return profile, calibration['native_slot_pt']
 
     def process(self, image_path, template='mazmur', *, config: PreprocessConfig | None = None):
+        with TemporaryDirectory(prefix='notation-') as workspace:
+            return self._process(Path(workspace), image_path, template, config)
+
+    def convert(self, image_path, template='mazmur', *, config: PreprocessConfig | None = None,
+                jobs_dir='data/jobs', on_progress=None) -> Path:
+        """Persist one conversion and return its job folder. Failures are recorded and re-raised."""
+        path = Path(image_path)
+        with ConversionJob(jobs_dir, path.name, template, on_progress) as job:
+            source = job.folder / 'input' / path.name
+            source.parent.mkdir()
+            copyfile(path, source)
+            result = self._process(job.folder, source, template, config, stage=job.stage)
+            job.status['needs_review'] = result.notation['needs_review']
+            job.stage('encoding')
+            output = job.folder / 'output'
+            compact = result.encode()
+            save(output / 'parnumation.json', compact)
+            (output / 'parnumation.txt').write_text(
+                ''.join(line['code'] + '\n' for line in compact['lines']), encoding='utf-8')
+            job.stage('layout')
+            layout = result._layout(compact)
+            save(output / 'layout.json', layout)
+            job.status.update(needs_review=layout['needs_review'], slides=len(layout['slides']))
+            job.stage('pptx')
+            with TemporaryDirectory(dir=job.folder) as staging:
+                deck = result._export(layout, Path(staging) / 'notation.pptx')
+                deck.replace(output / deck.name)
+        return job.folder
+
+    def _process(self, data, image_path, template, config, *, stage=None):
         path = Path(image_path)
         if path.stem in ('.', '..'):
             raise ValueError('Nama berkas gambar tidak valid.')
@@ -75,21 +116,28 @@ class NotationPipeline:
         if config is None:
             config = PreprocessConfig(crop_top_px=crop)
         profile, native = self._template(template)
-        with TemporaryDirectory(prefix='notation-') as workspace:
-            data = Path(workspace)
-            transform = preprocessing.process(data, path, config)
-            layout = segmentation.segment(data, transform)
-            if not layout['lines']:
-                raise ValueError(f'Tidak ada baris notasi pada {path.name}.')
-            for line in layout['lines']:
-                lines.detect_row(data, layout, line)
-                dots.process_row(data, layout, line)
-            model = get_model()
-            digits.process(data, layout, model, self.bank, exclude_source=source)
-            lyrics.process(data, layout, model)
-            lyric_alignment.process(data, layout)
-            curves.process(data, layout)
-            triplets.process(data, layout, model)
-            notation = refinement.process(data, layout)
-        notation['image'] = path.name
+        if stage:
+            stage('preprocessing')
+        transform = preprocessing.process(data, path, config)
+        if stage:
+            stage('detection')
+        layout = segmentation.segment(data, transform, image_name=path.name)
+        if not layout['lines']:
+            raise ValueError(f'Tidak ada baris notasi pada {path.name}.')
+        for line in layout['lines']:
+            lines.detect_row(data, layout, line)
+            dots.process_row(data, layout, line)
+        if stage:
+            stage('ocr')
+        model = get_model()
+        digits.process(data, layout, model, self.bank, exclude_source=source)
+        lyrics.process(data, layout, model)
+        if stage:
+            stage('alignment')
+        lyric_alignment.process(data, layout)
+        if stage:
+            stage('interpretation')
+        curves.process(data, layout)
+        triplets.process(data, layout, model)
+        notation = refinement.process(data, layout)
         return ConversionResult(notation, self.metrics, profile, native)
