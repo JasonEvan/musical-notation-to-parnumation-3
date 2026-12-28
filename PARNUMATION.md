@@ -68,6 +68,8 @@ Kode acuan memakai `J` dan `j`, serta `(` sebagai karakter akhir. Pada Parnumati
 
 [Ekspor 10C](FLOW.md#step-10c--ekspor-powerpoint-mazmur) menyimpan kode satu baris not dalam satu run Parnumation 3. Spasi di dalam beam tetap bagian dari kode. Lirik memakai kotak Arial per token agar posisi tidak berubah karena perbedaan lebar font. Gunakan **Selection Pane** PowerPoint untuk memilih objek berdasarkan baris dan ID. Kedua font harus tersedia di komputer yang menampilkan presentasi.
 
+**Ruang untuk triol.** Di Parnumation 3 ukuran 48 pt, puncak angka `Â` berada 5,79 pt di atas ascent nominal. Eksportir memberi ruang 8 pt di atas pada baris tersebut dan menyesuaikan spasi baris agar baseline tetap. Garis akhir `(` juga membutuhkan ruang di bawah descent. Lihat [geometri 9A](FLOW.md#step-9a--ekspor-powerpoint).
+
 ## Validasi Mazmur 10D
 
 [Audit visual 10D](FLOW.md#step-10d--validasi-visual-mazmur) memeriksa `Parnumation3` dan `ArialMT` pada PDF, termasuk warna dan posisi terhadap profil. `stroke_gap` menandai kemungkinan garis terputus walaupun selisih tinta global kecil. Periksa `_review.png` sebelum mengubah kode beam atau triol; selisih raster tidak otomatis berarti kesalahan encoding.

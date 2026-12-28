@@ -1,6 +1,7 @@
 """Export 8C and 10B point coordinates as editable PowerPoint text boxes."""
 
 from copy import deepcopy
+from math import ceil
 from pathlib import Path
 
 from pptx import Presentation
@@ -26,12 +27,30 @@ def _boxes(page):
                 yield name, 'lyrics', item['text'], item['x'], verse['baseline'], item['width']
 
 
-def _add_text(slide, name, text, x, baseline, width, font, size, color):
-    # PowerPoint positions the frame, not the baseline. Use the same design
-    # metrics as Step 8A, not the pixel dimensions of the preview.
+def _vertical_metrics(text, font, size):
+    """Reserve space for ink outside the font's nominal ascent and descent."""
+    ascent, descent = font['ascent_units'], font['descent_units']
+    high, low = ascent, descent
+    for char in text:
+        bounds = font['glyphs'][char]['bbox_units']
+        if bounds:
+            high = max(high, bounds[3])
+            low = min(low, bounds[1])
     factor = size / font['units_per_em']
-    top = baseline - font['ascent_units'] * factor
-    height = (font['ascent_units'] - font['descent_units']) * factor
+    # Leave two points beyond overhanging glyphs for rounding and the editor border.
+    above = ceil((high - ascent) * factor + 2) if high > ascent else 0
+    below = ceil((descent - low) * factor + 2) if low < descent else 0
+    baseline_offset = ascent * factor + above
+    # With exact spacing PowerPoint places the baseline at the ascent fraction
+    # of the line. Extra room below the line must not move it.
+    spacing = baseline_offset * (ascent - descent) / ascent
+    height = max(spacing, baseline_offset - descent * factor + below)
+    return baseline_offset, height, spacing
+
+
+def _add_text(slide, name, text, x, baseline, width, font, size, color):
+    offset, height, spacing = _vertical_metrics(text, font, size)
+    top = baseline - offset
     box = slide.shapes.add_textbox(Pt(x), Pt(top), Pt(width + RIGHT_ALLOWANCE), Pt(height))
     box.name = name
     frame = box.text_frame
@@ -42,7 +61,7 @@ def _add_text(slide, name, text, x, baseline, width, font, size, color):
     paragraph = frame.paragraphs[0]
     paragraph.alignment = PP_ALIGN.LEFT
     paragraph.space_before = paragraph.space_after = Pt(0)
-    paragraph.line_spacing = Pt(height)
+    paragraph.line_spacing = Pt(spacing)
     run = paragraph.add_run()
     run.text = text
     for style in (paragraph.font, run.font):

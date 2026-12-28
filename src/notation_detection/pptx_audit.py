@@ -8,7 +8,7 @@ from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_AUTO_SIZE, MSO_ANCHOR, PP_ALIGN
 from pptx.util import Pt
 
-from .pptx_export import RIGHT_ALLOWANCE
+from .pptx_export import RIGHT_ALLOWANCE, _vertical_metrics
 from .powerpoint_typography import tracking_runs
 
 
@@ -54,8 +54,16 @@ def audit_pptx(path, sources, metrics):
             font = metrics['fonts'][role]
             unit = layout['size_pt'] / font['units_per_em']
             assert abs(shape.left - Pt(x)) <= 1 and abs(shape.width - Pt(width + RIGHT_ALLOWANCE)) <= 1
-            assert abs(shape.top + Pt(font['ascent_units']*unit) - Pt(baseline)) <= 1
-            assert abs(shape.height - Pt((font['ascent_units']-font['descent_units'])*unit)) <= 1
+            offset, height, spacing = _vertical_metrics(text, font, layout['size_pt'])
+            assert abs(shape.top + Pt(offset) - Pt(baseline)) <= 1
+            assert abs(shape.height - Pt(height)) <= 1
+            assert abs(paragraph.line_spacing.pt - spacing) < 0.01
+            # Independently verify the actual ink, not just the nominal line box.
+            for char in text:
+                bounds = font['glyphs'][char]['bbox_units']
+                if bounds:
+                    assert shape.top.pt <= baseline - bounds[3]*unit + 1/12700, (shape.name, char)
+                    assert (shape.top + shape.height)/12700 >= baseline - bounds[1]*unit - 1/12700, (shape.name, char)
             assert 0 <= shape.left < shape.left + shape.width <= deck.slide_width
             assert 0 <= shape.top < shape.top + shape.height <= deck.slide_height
             counts[role] += 1
