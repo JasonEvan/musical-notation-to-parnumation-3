@@ -1,4 +1,4 @@
-"""Export Step 8C point coordinates as editable PowerPoint text boxes."""
+"""Export 8C and 10B point coordinates as editable PowerPoint text boxes."""
 
 from pathlib import Path
 
@@ -13,15 +13,17 @@ RIGHT_ALLOWANCE = 16
 
 def _boxes(page):
     for index, row in enumerate(page['rows'], 1):
-        prefix = f"L{row['line_id']} R{index}"
+        lines = ','.join(map(str, row['source_lines'])) if 'source_lines' in row else str(row['line_id'])
+        prefix = f"L{lines} R{index}"
         yield prefix + ' Not', 'notation', row['code'], row['x'], row['baseline'], row['width']
         for verse_no, verse in enumerate(row['lyrics'], 1):
             for item in verse['runs']:
-                name = f"{prefix} B{verse_no} {item['id']}"
+                source = f"L{item['source_line']} R{index}" if 'source_line' in item else prefix
+                name = f"{source} B{row.get('verse', verse_no)} {item['id']}"
                 yield name, 'lyrics', item['text'], item['x'], verse['baseline'], item['width']
 
 
-def _add_text(slide, name, text, x, baseline, width, font, size):
+def _add_text(slide, name, text, x, baseline, width, font, size, color):
     # PowerPoint positions the frame, not the baseline. Use the same design
     # metrics as Step 8A, not the pixel dimensions of the preview.
     factor = size / font['units_per_em']
@@ -44,7 +46,7 @@ def _add_text(slide, name, text, x, baseline, width, font, size):
         style.name = font['name']
         style.size = Pt(size)
         style.bold = style.italic = False
-        style.color.rgb = RGBColor(23, 32, 42)
+        style.color.rgb = color
 
 def export_pptx(layouts, metrics, destination):
     """Write the supplied layouts in order, with a fresh slide for each page."""
@@ -59,14 +61,27 @@ def export_pptx(layouts, metrics, destination):
             raise ValueError(f"Font metrics do not match {layout['image']}")
         if (layout['width'], layout['height']) != (first['width'], first['height']):
             raise ValueError('All pages in one PPTX must share the same dimensions')
+        if 'styles' in layout:
+            styles = layout['styles']
+            background = RGBColor.from_string(layout['background'].removeprefix('#'))
+            colors = {}
+            for role, name in names.items():
+                style = styles[role]
+                if (style['font'] != name or style['size_pt'] != layout['size_pt']
+                        or style['bold'] or style['italic']):
+                    raise ValueError(f"Incompatible {role} style in {layout['image']}")
+                colors[role] = RGBColor.from_string(style['color'].removeprefix('#'))
+        else:
+            background = RGBColor(255, 255, 255)
+            colors = dict.fromkeys(names, RGBColor(23, 32, 42))
         for number, page in enumerate(layout['slides'], 1):
             slide = deck.slides.add_slide(blank)
             slide.name = f"{Path(layout['image']).stem} - {number}"
             fill = slide.background.fill
             fill.solid()
-            fill.fore_color.rgb = RGBColor(255, 255, 255)
+            fill.fore_color.rgb = background
             for name, role, text, x, baseline, width in _boxes(page):
-                _add_text(slide, name, text, x, baseline, width, fonts[role], layout['size_pt'])
+                _add_text(slide, name, text, x, baseline, width, fonts[role], layout['size_pt'], colors[role])
     if not deck.slides:
         raise ValueError('No slides to export')
     deck.save(destination)

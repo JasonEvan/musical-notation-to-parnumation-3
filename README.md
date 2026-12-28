@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 10B, tata letak dan pratinjau mengikuti profil Mazmur. PPTX 9A tetap memakai layout 8C sampai tahap ekspor bertema 10C.
+**Status:** tahap 10C, ekspor PPTX Mazmur yang dapat diedit. Hasil bertema terpisah dari presentasi putih 9A.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -164,7 +164,17 @@ Dengan kernel `.venv`, jalankan [10b_template_layout.ipynb](notebooks/10b_templa
 
 - `data/output/templates/mazmur/<sampel>/layout.json` berisi kode not, token lirik, posisi absolut, gaya dan identitas baris asal.
 - `data/debug/templates/mazmur/layout/<sampel>/slide_NN.png` adalah pratinjau; periksa `data/debug/templates/mazmur/layout/metrics.json` untuk jumlah pergeseran jangkar dan irisan tinta.
-- Lihat [metode dan batas 10B](FLOW.md#step-10b--tata-letak-mazmur). Jangan gunakan layout ini langsung pada eksportir 9A.
+- Lihat [metode dan batas 10B](FLOW.md#step-10b--tata-letak-mazmur). Gunakan notebook 10C untuk ekspor layout ini.
+
+## Menjalankan tahap 10C — PowerPoint Mazmur
+
+Jalankan [10c_template_pptx.ipynb](notebooks/10c_template_pptx.ipynb) di `.venv` setelah 10B dengan `requirements-pptx.txt`. Gunakan profil dan metrik font 8A yang sama. **Run All** menulis ulang keluaran bertema berikut:
+
+- Gabungan: `data/output/templates/mazmur/notation.pptx`.
+- Per gambar: `data/output/templates/mazmur/<sampel>/<sampel>.pptx`.
+- [Audit struktur dan warna](FLOW.md#step-10c--ekspor-powerpoint-mazmur): `data/debug/templates/mazmur/pptx/export_metrics.json`.
+
+Pasang Parnumation 3 dan Arial pada perangkat presentasi. Font tidak disematkan. Presentasi acuan hanya diperlukan untuk membuat ulang profil 10A.
 
 ## Keputusan utama
 
@@ -274,7 +284,8 @@ flowchart TD
     Ref[Slide 2 acuan dan PDF PowerPoint] --> T10[10A. Profil template]
     T10 --> L10[10B. Tata letak sesuai template]
     I --> L10
-    L10 -.-> E10[10C. Ekspor bertema]
+    L10 --> E10[10C. Ekspor bertema]
+    T10 --> E10
     E10 -.-> V10[10D. Validasi terhadap acuan]
 ```
 
@@ -373,7 +384,8 @@ notation_detection/
 │   ├── parnumation.py   # Encoder karakter dan rentang simbol tahap 8B
 │   ├── layout.py        # Spasi dan koordinat slide tahap 8C
 │   ├── render_validation.py # Audit tinta dan bentuk tahap 8D
-│   ├── pptx_export.py   # Ekspor teks PowerPoint tahap 9A
+│   ├── pptx_export.py   # Ekspor teks PowerPoint 9A dan 10C
+│   ├── pptx_audit.py    # Audit struktur, warna dan koordinat PPTX
 │   ├── powerpoint_validation.py # Audit PDF dan raster PowerPoint tahap 9B
 │   ├── template_style.py # Ekstraksi gaya dan baseline tahap 10A
 │   ├── template_layout.py # Tata letak Mazmur tahap 10B

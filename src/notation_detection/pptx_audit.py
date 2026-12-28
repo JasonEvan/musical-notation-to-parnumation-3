@@ -1,0 +1,52 @@
+"""Round-trip checks for editable slide exports from 8C and 10B."""
+
+from collections import Counter
+from zipfile import ZipFile
+
+from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.enum.text import MSO_AUTO_SIZE, MSO_ANCHOR, PP_ALIGN
+from pptx.util import Pt
+
+from .pptx_export import RIGHT_ALLOWANCE
+
+
+def audit_pptx(path, sources, metrics):
+    with ZipFile(path) as archive:
+        assert archive.testzip() is None
+        assert not any(name.startswith(('ppt/media/', 'ppt/fonts/')) for name in archive.namelist())
+    deck = Presentation(path)
+    counts = Counter(slides=len(deck.slides))
+    expected = [(layout, page) for layout in sources for page in layout['slides']]
+    for slide, (layout, page) in zip(deck.slides, expected, strict=True):
+        assert (deck.slide_width, deck.slide_height) == (Pt(layout['width']), Pt(layout['height']))
+        assert len({shape.name for shape in slide.shapes}) == len(slide.shapes)
+        assert str(slide.background.fill.fore_color.rgb) == layout.get('background', '#FFFFFF')[1:].upper()
+        items = []
+        for row in page['rows']:
+            items.append(('notation', row['code'], row['x'], row['width'], row['baseline']))
+            for verse in row['lyrics']:
+                items.extend(('lyrics', t['text'], t['x'], t['width'], verse['baseline']) for t in verse['runs'])
+        for shape, (role, text, x, width, baseline) in zip(slide.shapes, items, strict=True):
+            assert shape.shape_type == MSO_SHAPE_TYPE.TEXT_BOX and shape.text == text, shape.name
+            tf = shape.text_frame
+            assert not tf.word_wrap and tf.auto_size == MSO_AUTO_SIZE.NONE
+            assert tf.vertical_anchor == MSO_ANCHOR.TOP
+            assert (tf.margin_left, tf.margin_right, tf.margin_top, tf.margin_bottom) == (0,0,0,0)
+            paragraph, = tf.paragraphs
+            run, = paragraph.runs
+            assert paragraph.alignment == PP_ALIGN.LEFT
+            expected_color = layout.get('styles', {}).get(role, {}).get('color', '#17202A')
+            for style in (paragraph.font, run.font):
+                assert style.name == layout['fonts'][role] and style.size == Pt(layout['size_pt'])
+                assert style.bold is False and style.italic is False
+                assert str(style.color.rgb) == expected_color[1:].upper(), shape.name
+            font = metrics['fonts'][role]
+            unit = layout['size_pt'] / font['units_per_em']
+            assert abs(shape.left - Pt(x)) <= 1 and abs(shape.width - Pt(width + RIGHT_ALLOWANCE)) <= 1
+            assert abs(shape.top + Pt(font['ascent_units']*unit) - Pt(baseline)) <= 1
+            assert abs(shape.height - Pt((font['ascent_units']-font['descent_units'])*unit)) <= 1
+            assert 0 <= shape.left < shape.left + shape.width <= deck.slide_width
+            assert 0 <= shape.top < shape.top + shape.height <= deck.slide_height
+            counts[role] += 1
+    return dict(counts)

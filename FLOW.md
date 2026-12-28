@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–10B sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Tahap 8A–10B memakai `.venv`. Tahap 10A menganalisis presentasi acuan; 10B memakai profil yang dihasilkan tanpa mengubah keluaran 8C–9B.
+**Tahap 1–10C sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Tahap 8A–10C memakai `.venv`. Tahap 10A menganalisis presentasi acuan, 10B menyusun layout, dan 10C mengekspor PPTX terpisah dari 9A.
 
 Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, **Python (notation OCR)** untuk 7B, lalu `.venv` untuk 7C. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -50,7 +50,8 @@ flowchart TD
     Ref[Slide 2 acuan dan PDF PowerPoint] --> T10[10A. Profil template]
     T10 --> L10[10B. Tata letak sesuai template]
     I --> L10
-    L10 -.-> E10[10C. Ekspor bertema]
+    L10 --> E10[10C. Ekspor bertema]
+    T10 --> E10
     E10 -.-> V10[10D. Validasi terhadap acuan]
 ```
 
@@ -80,6 +81,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 9B | Transformasi matriks PDF, perbandingan mask toleran dan proyeksi garis | Apakah PowerPoint mempertahankan font, posisi, pemenggalan dan tinta 8C? |
 | 10A | Pewarisan DrawingML dan pengukuran baseline PDF | Gaya mana yang berasal dari slide, layout, master dan tema? Bagaimana posisi aktualnya? |
 | 10B | Penataan ulang lintas baris, optimasi jalur DAG dan mask tinta | Apakah pasangan muat pada baseline acuan tanpa memutus kelompok musik? |
+| 10C | Pemetaan gaya RGB, penempatan absolut DrawingML dan audit round-trip | Apakah teks, warna, urutan dan koordinat Mazmur tersimpan tanpa perubahan? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1074,3 +1076,34 @@ flowchart TD
 **Hasil sembilan sampel.** Dari 17 baris sumber diperoleh 30 pasangan pada 13 slide. Audit mempertahankan 323 event, 316 token, 185 suku kata dan 209 relasi not–lirik. Sebanyak 42 suku kata bergeser dari jangkar awal untuk memenuhi batas kiri dan jarak minimum. Tidak ditemukan irisan tinta antarlapisan pada pratinjau. Status review OCR dan encoding tetap berlaku.
 
 **Batas.** Profil rata kiri atas dengan X bersama, font reguler sesuai metrik 8A. Batas baris dan jumlah spasi mengikuti isi hasil deteksi, bukan salinan harfiah slide 2. Pratinjau ini belum mengukur hasil PowerPoint. Tahap 10C mengekspor layout bertema; 10D memvalidasi render.
+
+## Step 10C — Ekspor PowerPoint Mazmur
+
+[Notebook](notebooks/10c_template_pptx.ipynb) · [Eksportir](src/notation_detection/pptx_export.py) · [Audit bersama 9A](src/notation_detection/pptx_audit.py)
+
+```mermaid
+flowchart TD
+    A[10A. Profil] --> C[Cocokkan gaya dan baseline]
+    B[10B. Layout per sampel] --> C
+    C --> D[Urutkan sampel dan halaman]
+    F[8A. Metrik font] --> E[Konversi baseline ke posisi kotak]
+    D --> E
+    E --> G[Terapkan latar dan warna teks]
+    G --> H[PPTX per sampel]
+    G --> I[PPTX gabungan]
+    H --> J[Buka ulang dan audit]
+    I --> J
+    J --> K[export_metrics.json]
+```
+
+| Metode | Implementasi dan parameter |
+|---|---|
+| Pencocokan profil | `check_profile` memeriksa ukuran slide, latar, gaya kedua peran, kapasitas baris, X not dan baseline setiap pasangan sebelum menulis. `sample_order` mengurutkan angka secara numerik. Tidak ada pemenggalan ulang. |
+| Identitas objek | `_boxes` menghasilkan satu kotak per fragmen not dan satu per token lirik. Nama not mencakup `source_lines` dan nomor baris keluaran; nama lirik memakai `source_line`, nomor baris, bait dan ID lokal. Dua baris sumber dapat memakai ID yang sama. |
+| Penempatan absolut DrawingML | `_add_text` mengubah baseline menjadi `top = baseline − ascent_units × size_pt / units_per_em`. Lebar kotak ditambah 16 pt di kanan. Margin nol, rata kiri atas, tanpa wrap dan AutoFit. Pertahankan Unicode, prefiks beam, spasi dan garis akhir 10B. |
+| Warna eksplisit | `export_pptx` memakai latar solid `#000000` dan `#FFC000` pada paragraf serta run sesuai profil Mazmur. Parnumation 3 dan Arial reguler 48 pt. Layout 8C tetap memakai putih dan `#17202A`. |
+| Audit round-trip | `audit_pptx` memeriksa CRC ZIP, ketiadaan media dan font tertanam, jumlah dan urutan slide serta objek, nama unik, isi teks persis, warna, font, batas slide dan koordinat dengan toleransi 1 EMU. |
+
+**Keluaran.** Di `data/output/templates/mazmur/`, `notation.pptx` menggabungkan semua sampel dan `<sampel>/<sampel>.pptx` memuat satu sampel. `data/debug/templates/mazmur/pptx/export_metrics.json` merekam urutan sampel, jumlah slide dan kotak per peran, status review layout serta nomor halaman lokal dengan irisan tinta 10B.
+
+**Batas.** Presentasi baru meniru gaya visual, bukan menyalin master atau satu placeholder teks acuan. Mengedit satu token tidak mengalirkan ulang token lain. Audit berkas tidak mendeteksi substitusi font pada perangkat presentasi. Perbandingan visual sistematis dengan render PowerPoint dijadwalkan pada 10D.
