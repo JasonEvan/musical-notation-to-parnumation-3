@@ -20,6 +20,8 @@ def _verse(row, positions, events, widths):
     words = []
     for token in row['tokens']:
         key, text = token['id'], token['text']
+        if not text and token['type'] != 'syllable':
+            continue  # A cleared separator remains editable but has no slide object.
         width = sum(widths[c] for c in text)
         if token['type'] != 'syllable':
             if not words:

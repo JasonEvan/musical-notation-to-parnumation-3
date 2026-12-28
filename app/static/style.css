@@ -354,7 +354,7 @@ article {
   display: grid;
   align-items: center;
   gap: 10px 16px;
-  grid-template-columns: auto 1fr minmax(180px, 24%) 110px;
+  grid-template-columns: auto 1fr minmax(155px, 22%) 180px;
   padding: 19px 24px;
 }
 article + article,
@@ -414,7 +414,9 @@ progress {
   margin-top: 6px;
 }
 .action {
-  text-align: right;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
 }
 .action a {
   font-size: 13px;
@@ -590,10 +592,14 @@ li {
     padding: 15px;
   }
   .action {
-    grid-column: 3;
-    grid-row: 1;
+    grid-column: 2/-1;
+    justify-content: flex-start;
   }
   .progress {
+    grid-column: 2/-1;
+    grid-row: 2;
+  }
+  .info {
     grid-column: 2/-1;
   }
   .action a {

@@ -5,6 +5,7 @@ from flask import Flask
 
 from notation_detection.pipeline import NotationPipeline
 from .routes import web
+from .editor import editor
 
 
 def create_app(config=None):
@@ -20,6 +21,7 @@ def create_app(config=None):
     app.extensions['pipeline'] = NotationPipeline()
     app.extensions['executor'] = ThreadPoolExecutor(max_workers=1, thread_name_prefix='notation')
     app.register_blueprint(web)
+    app.register_blueprint(editor)
 
     @app.errorhandler(413)
     def too_large(error):

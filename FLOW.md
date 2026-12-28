@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 11C tersedia dari [aplikasi Flask lokal](README.md#aplikasi-web-lokal-11c).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
+**Tahap 11D tersedia dari [editor partitur](README.md#editor-partitur-11d).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
 
 Jalankan **Run All** berurutan dengan satu kernel Python 3 dari `.venv`, termasuk ketika menjalankan PaddleOCR di 5A, 5B dan 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -61,6 +61,7 @@ flowchart TD
     P11 --> J11[11B. Konversi mandiri per pekerjaan]
     J11 --> W11[11C. Aplikasi Flask lokal]
     W11 --> S11[11C.1. Pemisahan digit berdempetan di 4 dan 5A]
+    S11 --> E11[11D. Editor dan pratinjau slide]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -96,6 +97,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 11B | Isolasi UUID, progres berbasis tahap, penulisan atomik dan audit sebelum publikasi | Di tahap mana konversi berhenti dan apakah PPTX siap dibuka? |
 | 11C | Flask, validasi Pillow, antrean satu worker dan polling HTTP | Apakah unggahan sah, bagaimana progresnya, dan hasil mana yang bisa diunduh? |
 | 11C.1 | OCR-guided segmentation, vertical projection profile dan pengenalan ulang digit | Apakah satu komponen benar-benar memuat beberapa not? |
+| 11D | Overlay koordinat asli, koreksi terstruktur, render Pillow dan revisi berversi | Bisakah not, simbol dan lirik dikoreksi tanpa OCR ulang atau kehilangan sumber? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1323,3 +1325,33 @@ flowchart TD
 3. **Asosiasi ulang.** Bagi tanpa membuang kolom tinta. `dots.json` menyimpan `split.bbox` asal, `text` kelompok dan `index` berbasis nol. Tentukan ID dari kiri ke kanan sebelum menghitung posisi asli, keanggotaan beam, titik oktaf dan digit pendahulu titik durasi. Jika menjalankan notebook, ulangi tahap 4 dan seterusnya setelah perubahan ini.
 4. **Individual digit recognition.** Tahap 5A membaca setiap potongan secara independen. Dua suara kuat harus cocok dengan karakter kelompok di posisi yang sama, lalu aturan hybrid biasa tetap berlaku. Jika tidak terkonfirmasi, jangan menyalin angka kelompok ke partitur. `group` atau `split_unconfirmed` tetap memerlukan pemeriksaan sebelum ekspor.
 5. **Regresi.** Pada sampel 10, `56` di atas `lu` perlu dua posisi, bukan satu slot. Keduanya berada di bawah beam tingkat dua, sedangkan `5` berikutnya hanya di bawah tingkat satu. Kode ringkas ketiganya adalah `k5j65`. Sampel tidak ditambahkan ke bank referensi 5A.
+
+## Step 11D — Editor dan pratinjau slide
+
+[Antarmuka](app/templates/editor.html) · [Interaksi](app/static/editor.js) · [API](app/editor.py) · [Koreksi](src/notation_detection/editing.py) · [Renderer](src/notation_detection/preview.py)
+
+```mermaid
+flowchart TD
+    A[Riwayat] --> B{Ada partitur 7C atau revisi?}
+    B -->|Belum| C[Perbaiki masukan dan unggah ulang]
+    B -->|Ada| D[Gambar asli, overlay dan editor]
+    D --> E[Validasi not, simbol dan lirik]
+    E -->|Tidak valid| D
+    E -->|Valid| F[Perbarui relasi dan susun kode 8B]
+    F --> G[Layout Mazmur 10B dan render Pillow]
+    G -->|Perbarui| D
+    G -->|Simpan| H[Ekspor 10E dan audit objek PPTX]
+    H --> I{Revisi sumber masih sama?}
+    I -->|Tidak| J[Tolak dengan HTTP 409]
+    I -->|Ya| K[Terbitkan revisi dan ubah lokasi unduhan]
+```
+
+### Metode dan kontrak
+
+1. **Overlay dan bukti OCR.** `GET /api/jobs/<id>/editor` membaca `notation.json` tahap 7C atau revisi terbaru. `source` mengirim gambar masukan. Browser membagi `bbox_original` dengan ukuran asli untuk memetakan kotak ke gambar yang diperkecil. Not kosong, not yang ditandai, atau hasil selain `agreement` yang belum diubah perlu diperiksa. Lirik ditandai bila `crop_confidence < 0,90`, relasinya meragukan atau suku kata belum berpasangan.
+2. **Validasi perubahan.** Baris, urutan dan ID digit maupun jumlah token lirik tetap. Server memakai koordinat tersimpan, bukan kotak dari browser. Posisi simbol baru diinterpolasi di antara pusat tetangga; di tepi gunakan tinggi digit sebagai langkah. Titik oktaf mengikuti digit, titik durasi merujuk not sebelumnya dalam birama, dan rentang beam bersifat inklusif dengan tingkat 1–3 tanpa melintasi birama. Jangan memberi oktaf pada `0`.
+3. **Relasi dan tata letak.** Koreksi teks mempertahankan ID suku kata dan jangkar not. Perubahan istirahat atau birama memanggil penyelarasan monoton dengan kendala 7C. `from_notation()` melanjutkan ke 8B dan 10B tanpa menjalankan model OCR. Tata letak mengukur ulang lebar lirik, spasi not, pergantian baris dan halaman. Suku kata tanpa jangkar atau kelompok yang tidak muat menghalangi ekspor.
+4. **Pratinjau tanpa penyimpanan.** `POST /api/jobs/<id>/preview` menerima `revision` dan `lines`. Renderer yang sama dengan notebook 10B menggambar slot Parnumation dan teks Arial pada baseline profil, memeriksa batas dan perpotongan masker tinta. Respons memuat kode ringkas dan PNG per slide. Raster ini bukan bukti kesamaan piksel dengan PowerPoint.
+5. **Revisi dan konkurensi.** `POST /api/jobs/<id>/editor` memvalidasi ulang data dan membuat hasil di folder sementara. Setelah audit PPTX, periksa ulang nomor revisi dalam bagian terkunci sebelum menerbitkan `revisions/<nomor>/` dan mengganti `status.json` secara atomik. Dua tab yang berangkat dari versi sama tidak bisa saling menimpa. Versi usang ditolak dengan 409; koreksi tidak valid dengan 422. Unduhan memakai `status.output`. Berkas OCR dan ekspor awal tidak diubah.
+
+**Batas.** Editor tidak memisahkan atau menggabungkan digit, tidak mengubah jumlah suku kata, dan tidak menafsirkan ulang kurva atau triplet. Penanda tinjauan dari sumber bukan skor baru untuk teks yang diketik manual.

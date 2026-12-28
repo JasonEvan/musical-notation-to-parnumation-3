@@ -48,10 +48,15 @@ def index():
     return render_template('index.html')
 
 
+@web.before_app_request
+def local_origin():
+    origin = request.headers.get('Origin')
+    if request.method == 'POST' and origin and origin != request.host_url.rstrip('/'):
+        abort(403)
+
+
 @web.post('/api/jobs')
 def submit():
-    if request.headers.get('Origin', request.host_url.rstrip('/')) != request.host_url.rstrip('/'):
-        abort(403)
     files = request.files.getlist('images')
     raw = request.form.get('crop_top', '')
     if raw and not re.fullmatch(r'[0-9]{1,8}', raw):
@@ -88,7 +93,14 @@ def status_file(job_id):
 def history():
     ids = request.args.getlist('id')
     paths = (map(status_file, ids) if ids else current_app.config['JOBS_DIR'].glob('*/status.json'))
-    jobs = sorted(map(load, paths), key=lambda job: job['started_at'], reverse=True)
+    jobs = []
+    for path in paths:
+        job = load(path)
+        job['editable'] = job['state'] == 'completed' or (
+            job['state'] == 'failed' and
+            (path.parent / 'interpreted' / Path(job['image']).stem / 'notation.json').is_file())
+        jobs.append(job)
+    jobs.sort(key=lambda job: job['started_at'], reverse=True)
     return {'jobs': jobs}, 200, {'Cache-Control': 'no-store'}
 
 
@@ -98,5 +110,5 @@ def download(job_id):
     job = load(path)
     if job['state'] != 'completed':
         abort(409)
-    return send_file(path.parent / 'output/notation.pptx', as_attachment=True,
+    return send_file(path.parent / job['output'], as_attachment=True,
                      download_name=Path(job['image']).stem + '.pptx')

@@ -11,6 +11,14 @@ STAGES = ('input', 'preprocessing', 'detection', 'ocr', 'alignment', 'interpreta
           'encoding', 'layout', 'pptx')
 
 
+def publish_status(folder, status):
+    """Replace the live job snapshot only when all referenced files are ready."""
+    status['updated_at'] = datetime.now(timezone.utc).isoformat()
+    pending = folder / '.status.tmp'
+    save(pending, status)
+    pending.replace(folder / 'status.json')
+
+
 class ConversionJob:
     def __init__(self, root, image, template, on_progress):
         self.folder = Path(root) / uuid4().hex
@@ -22,10 +30,7 @@ class ConversionJob:
                            state='running', needs_review=None, error=None)
 
     def _publish(self):
-        self.status['updated_at'] = datetime.now(timezone.utc).isoformat()
-        pending = self.folder / '.status.tmp'
-        save(pending, self.status)
-        pending.replace(self.folder / 'status.json')
+        publish_status(self.folder, self.status)
         if self.on_progress:
             self.on_progress(self.status.copy())
 

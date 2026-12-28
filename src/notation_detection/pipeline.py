@@ -31,12 +31,27 @@ class ConversionResult:
         return encode_score(self.notation)
 
     def layout(self):
-        return self._layout(self.encode())
+        return self.compose()[1]
 
-    def _layout(self, compact):
+    def compose(self, *, output=None, stage=None):
+        """Encode and reflow the current score once, optionally keeping intermediate codes."""
+        compact = self.encode()
+        if output is not None:
+            save(output / 'parnumation.json', compact)
+            (output / 'parnumation.txt').write_text(
+                ''.join(line['code'] + '\n' for line in compact['lines']), encoding='utf-8')
+        if stage:
+            stage('layout')
         layout = layout_template(self.notation, compact, self._metrics, self._profile)
         layout['native_slot_pt'] = self._native_slot_pt
-        return layout
+        return compact, layout
+
+    def publish(self, layout, output):
+        """Publish the layout and its audited deck, never a partial presentation."""
+        save(output / 'layout.json', layout)
+        with TemporaryDirectory(dir=output) as staging:
+            deck = self._export(layout, Path(staging) / 'notation.pptx')
+            deck.replace(output / deck.name)
 
     def export_pptx(self, destination):
         """Recompute from the current notation, then verify the editable slide objects."""
@@ -78,6 +93,11 @@ class NotationPipeline:
             raise ValueError(f'Kalibrasi {name} tidak sesuai dengan font. Jalankan ulang 10E.')
         return profile, calibration['native_slot_pt']
 
+    def from_notation(self, notation, template='mazmur'):
+        """Resume at Step 8B with the original coordinates, without loading OCR."""
+        profile, native = self._template(template)
+        return ConversionResult(notation, self.metrics, profile, native)
+
     def process(self, image_path, template='mazmur', *, config: PreprocessConfig | None = None):
         with TemporaryDirectory(prefix='notation-') as workspace:
             return self._process(Path(workspace), image_path, template, config)
@@ -99,18 +119,10 @@ class NotationPipeline:
             job.status['needs_review'] = result.notation['needs_review']
             job.stage('encoding')
             output = job.folder / 'output'
-            compact = result.encode()
-            save(output / 'parnumation.json', compact)
-            (output / 'parnumation.txt').write_text(
-                ''.join(line['code'] + '\n' for line in compact['lines']), encoding='utf-8')
-            job.stage('layout')
-            layout = result._layout(compact)
-            save(output / 'layout.json', layout)
+            _, layout = result.compose(output=output, stage=job.stage)
             job.status.update(needs_review=layout['needs_review'], slides=len(layout['slides']))
             job.stage('pptx')
-            with TemporaryDirectory(dir=job.folder) as staging:
-                deck = result._export(layout, Path(staging) / 'notation.pptx')
-                deck.replace(output / deck.name)
+            result.publish(layout, output)
         return job.folder
 
     def _process(self, data, image_path, template, config, *, stage=None):

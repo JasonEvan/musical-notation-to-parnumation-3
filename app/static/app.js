@@ -98,6 +98,14 @@ function renderJob(job) {
   row.querySelector('strong').textContent = job.image;
   const time = dateFormat.format(new Date(job.started_at));
   row.querySelector('small').textContent = job.slides ? `${time} · ${job.slides} slide` : time;
+  if (job.revision) row.querySelector('small').textContent += ` · Revisi ${job.revision}`;
+  if (job.editable) {
+    const edit = document.createElement('a');
+    edit.href = `/jobs/${job.id}/edit`;
+    edit.textContent = 'Edit';
+    edit.setAttribute('aria-label', `Edit ${job.image}`);
+    row.querySelector('.action').append(edit);
+  }
   const label = row.querySelector('.progress span');
   const bar = row.querySelector('progress');
   bar.hidden = job.state !== 'running';
@@ -190,6 +198,9 @@ form.onsubmit = async (event) => {
     selection();
   }
 };
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) refresh(true);
+});
 window.onhashchange = () => {
   render();
   refresh(true);

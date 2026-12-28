@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Editor partitur — Notara</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/editor.css">
+  <script defer src="/static/editor.js"></script>
+</head>
+<body data-job-id="{{ job_id }}">
+<header><div class="wrap bar">
+  <a class="logo" href="/"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#087c69"/><path d="M13 24V11l14-3v13m-14-6 14-3" stroke="white" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="10.5" cy="24.5" rx="4" ry="3.4" fill="white"/><ellipse cx="24.5" cy="21.5" rx="4" ry="3.4" fill="#b0f6c9"/></svg>Notara</a>
+  <a class="back-link" href="/#riwayat">← Kembali ke riwayat</a><span class="local"><i></i>Server lokal</span>
+</div></header>
+<main class="editor-wrap">
+  <div class="editor-heading">
+    <div><h1>Editor partitur</h1><p id="image-name"></p></div>
+    <div class="header-actions">
+      <span id="save-status" class="status" role="status">Memuat editor…</span>
+      <a id="download" class="outline" hidden>Unduh PPTX ↓</a>
+      <button id="save" class="primary" disabled>Simpan revisi</button>
+    </div>
+  </div>
+  <p id="message" class="notice" role="alert" hidden></p>
+  <fieldset id="workspace" disabled>
+    <div class="workspace-grid">
+      <section class="card visual-card" aria-labelledby="source-title">
+        <div class="panel-head"><div><h2 id="source-title">Gambar asli</h2><p>Pilih kotak untuk mengoreksi.</p></div>
+          <label class="toggle"><input type="checkbox" id="show-overlay" checked> Deteksi</label>
+        </div>
+        <div class="image-scroll"><div id="source-stage" class="source-stage"><img id="source-image" alt="Gambar partitur asli"><div id="overlay" class="overlay"></div></div></div>
+        <div class="legend"><span><i class="legend-selected"></i>Baris terpilih</span><span><i class="legend-review"></i>Perlu diperiksa</span></div>
+      </section>
+      <section class="card visual-card" aria-labelledby="preview-title">
+        <div class="panel-head"><div><h2 id="preview-title">Pratinjau slide</h2><p id="preview-state">Menyiapkan pratinjau…</p></div>
+          <button type="button" id="refresh" class="outline">↻ Perbarui</button>
+        </div>
+        <div class="preview-area"><img id="slide" alt="Pratinjau slide" hidden><p id="preview-empty">Pratinjau akan muncul di sini.</p></div>
+        <div class="preview-footer"><span id="review-state"></span><div class="pager"><button type="button" id="prev" class="outline" aria-label="Slide sebelumnya">←</button><span id="page">0 / 0</span><button type="button" id="next" class="outline" aria-label="Slide berikutnya">→</button></div></div>
+      </section>
+    </div>
+    <section class="card edit-card" aria-label="Koreksi partitur">
+      <div class="panel-head edit-head">
+        <div id="sections">
+          <button data-section="notes">Not &amp; tanda</button>
+          <button data-section="lyrics">Lirik</button>
+          <button data-section="beams">Garis ketukan</button>
+        </div>
+        <select id="line-select" aria-label="Baris partitur" class="line-picker"></select>
+      </div>
+      <div id="line-editor"></div>
+      <details class="code-details"><summary>Lihat kode hasil per baris</summary><pre id="codes"></pre></details>
+    </section>
+  </fieldset>
+</main>
+</body></html>
