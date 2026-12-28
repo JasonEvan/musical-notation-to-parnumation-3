@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 11F: [pengujian end-to-end](README.md#pengujian-end-to-end-11f).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
+**Tahap 11F.1: [triol terpotong](#step-11f1--triol-terpotong).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
 
 Jalankan **Run All** berurutan dengan satu kernel Python 3 dari `.venv`, termasuk ketika menjalankan PaddleOCR di 5A, 5B dan 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -65,6 +65,7 @@ flowchart TD
     S11 --> X11[11E. Unduh hasil atau gabungkan PPTX]
     E11 -->|Simpan revisi| X11
     X11 --> T11[11F. Pengujian end-to-end]
+    T11 --> F11[11F.1. Triol terpotong]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -103,6 +104,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 11D | Overlay koordinat asli, koreksi terstruktur, render Pillow dan revisi berversi | Bisakah not, simbol dan lirik dikoreksi tanpa OCR ulang atau kehilangan sumber? |
 | 11E | Pemilihan revisi, komposisi layout berurutan dan audit PPTX | Apakah hasil yang diunduh mempertahankan koreksi, urutan slide dan kalibrasi 10E? |
 | 11F | Klien Flask paralel, OCR nyata, pembandingan kode dan XML, waktu dan RSS | Apakah antrean terisolasi, kesalahan tertangani, dan ekspor sesuai acuan? |
+| 11F.1 | Pemisahan berdasarkan komponen, ekstraksi beam yang menempel, konfirmasi manual | Apakah digit tetap terbaca tanpa menebak angka penanda yang hilang? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1295,10 +1297,10 @@ flowchart TD
 ### Metode dan kontrak
 
 1. **Validasi berlapis.** Browser menampilkan pratinjau lokal dengan object URL. `POST /api/jobs` menerima field multipart `images` berulang dan `crop_top` opsional. Flask membatasi ukuran permintaan, lalu memeriksa jumlah, nama berkas, ukuran aktual dan crop. Pillow mendekode isi sesuai ekstensi PNG atau JPEG, menolak animasi dan membatasi jumlah piksel. Seluruh kelompok harus lolos sebelum satu pun masuk antrean.
-2. **Pemrosesan latar belakang.** Salin berkas ke `data/jobs/<id>/input/` sebelum permintaan selesai. `ThreadPoolExecutor(max_workers=1)` menjalankan `run_job()` bergantian dengan satu pipeline dan model OCR bersama. HTTP 202 menandakan penerimaan, bukan keberhasilan konversi. Kegagalan satu gambar tidak menghentikan antrean.
-3. **Polling HTTP.** `GET /api/jobs` membaca riwayat dari disk, termasuk pekerjaan CLI. Gunakan parameter `id` berulang untuk meminta status aktif setiap detik. Persentase mengikuti sembilan tahap 11B. Browser berhenti meminta pembaruan setelah semua pekerjaan selesai atau gagal.
+2. **Pemrosesan latar belakang.** [Pengelola unggahan](app/uploads.py) membuat satu direktori sementara per unggahan, terpisah dari `data/jobs/` milik CLI. `ThreadPoolExecutor(max_workers=1)` menjalankan `run_job()` bergantian dengan satu pipeline dan model OCR bersama. HTTP 202 menandakan penerimaan, bukan keberhasilan konversi. Kegagalan satu gambar tidak menghentikan antrean.
+3. **Status tanpa riwayat.** `GET /api/jobs` tanpa ID selalu mengembalikan daftar kosong. Browser meminta status dengan parameter `id` berulang setiap detik selama proses, lalu tiap menit untuk mempertahankan unggahan aktif. Saat membuka editor, hanya ID unggahan aktif yang dititipkan di `sessionStorage` tab itu dan diambil kembali saat kembali ke hasil. Respons pekerjaan memakai `Cache-Control: no-store`.
 4. **Publikasi hasil.** `GET /api/jobs/<id>/pptx` hanya melayani ID valid yang berstatus `completed`. Status `needs_review` ditampilkan terpisah dari kegagalan teknis. Pratinjau unggahan bukan pratinjau slide atau editor not.
-5. **Batas operasi.** Jalankan satu proses lokal tanpa reloader. Antrean berada di memori, bukan layanan persisten. Memuat ulang halaman tidak membatalkan pekerjaan. Jika server dihentikan paksa, pekerjaan `queued` atau `running` yang terputus harus diunggah ulang. Riwayat dan hasil selesai tetap tersimpan.
+5. **Pembersihan.** Tombol **Hapus hasil**, unggahan baru yang diterima, atau meninggalkan konverter selain untuk mengedit mengirim `POST /api/jobs/<id>/discard` untuk seluruh kelompok. ID langsung tidak dapat diakses. Direktori dibersihkan setelah pekerja dan permintaan yang masih memakainya selesai. Jika tab editor ditutup atau pemberitahuan gagal, batas 30 menit tanpa kontak mengakhiri unggahan. Jalankan satu proses lokal tanpa reloader. Setelah restart, tidak ada hasil yang dapat dipulihkan melalui web.
 
 ## Step 11C.1 — Pemisahan digit berdempetan
 
@@ -1337,7 +1339,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[Riwayat] --> B{Ada partitur 7C atau revisi?}
+    A[Hasil unggahan aktif] --> B{Ada partitur 7C atau revisi?}
     B -->|Belum| C[Perbaiki masukan dan unggah ulang]
     B -->|Ada| D[Gambar asli, overlay dan editor]
     D --> E[Validasi not, simbol dan lirik]
@@ -1359,11 +1361,11 @@ flowchart TD
 4. **Pratinjau tanpa penyimpanan.** `POST /api/jobs/<id>/preview` menerima `revision` dan `lines`. Renderer yang sama dengan notebook 10B menggambar slot Parnumation dan teks Arial pada baseline profil, memeriksa batas dan perpotongan masker tinta. Respons memuat kode ringkas dan PNG per slide. Raster ini bukan bukti kesamaan piksel dengan PowerPoint.
 5. **Revisi dan konkurensi.** `POST /api/jobs/<id>/editor` memvalidasi ulang data dan membuat hasil di folder sementara. Setelah audit PPTX, periksa ulang nomor revisi dalam bagian terkunci sebelum menerbitkan `revisions/<nomor>/` dan mengganti `status.json` secara atomik. Dua tab yang berangkat dari versi sama tidak bisa saling menimpa. Versi usang ditolak dengan 409; koreksi tidak valid dengan 422. Unduhan memakai `status.output`. Berkas OCR dan ekspor awal tidak diubah.
 
-**Batas.** Editor tidak memisahkan atau menggabungkan digit, tidak mengubah jumlah suku kata, dan tidak menafsirkan ulang kurva atau triplet. Penanda tinjauan dari sumber bukan skor baru untuk teks yang diketik manual.
+**Batas.** Editor tidak memisahkan atau menggabungkan digit, tidak mengubah jumlah suku kata, dan tidak menafsirkan ulang kurva. Triol bisa dikoreksi sejak [11F.1](#step-11f1--triol-terpotong). Penanda tinjauan dari sumber bukan skor baru untuk teks yang diketik manual.
 
 ## Step 11E — Ekspor dan unduhan
 
-**Masukan:** pekerjaan selesai dari 11B/11C atau revisi tersimpan dari 11D. **Keluaran:** berkas per gambar atau satu presentasi Mazmur yang dapat diedit.
+**Masukan:** pekerjaan web aktif dari 11C atau revisi sementara dari 11D. **Keluaran:** berkas per gambar atau satu presentasi Mazmur yang dapat diedit.
 
 ```mermaid
 flowchart TD
@@ -1412,14 +1414,44 @@ flowchart TD
 
 ### Metode dan kontrak
 
-1. **Isolasi dan konkurensi.** `create_app` memakai direktori sementara. Tiga klien menunggu pada `Barrier` sebelum mengirim dua kelompok berisi lima sampel dan satu kelompok berisi dua gambar bernama sama. Satu worker memproses pekerjaan bergantian. Setelah antrean selesai, cocokkan 12 ID unik dengan riwayat serta byte gambar sampel dengan unduhan sumber.
-2. **Kegagalan sebelum dan sesudah antrean.** Permintaan tanpa gambar, berkas nol byte, batch berisi gambar rusak, ekstensi keliru, crop setinggi gambar dan 11 berkas harus ditolak tanpa riwayat baru. PNG putih polos lolos validasi berkas tetapi harus berakhir `failed`, memiliki pesan kesalahan, dan tidak bisa diunduh sebagai PPTX (409). Gambar valid dengan nama sama tetap diproses.
+1. **Isolasi dan konkurensi.** Tiga klien menunggu pada `Barrier` sebelum mengirim dua kelompok sampel dan satu kelompok berisi dua gambar bernama sama. Sejak 11F.1 ada 11 sampel dan 13 ID unik. Satu worker memproses pekerjaan bergantian. Cocokkan status dan byte unduhan sumber. Permintaan tanpa ID tidak menampilkan pekerjaan. Menghapus satu kelompok tidak boleh menghapus kelompok lain.
+2. **Kegagalan sebelum dan sesudah antrean.** Permintaan tanpa gambar, berkas nol byte, batch berisi gambar rusak, ekstensi keliru, crop setinggi gambar dan 11 berkas harus ditolak tanpa membuat berkas. PNG putih polos lolos validasi berkas tetapi harus berakhir `failed`, memiliki pesan kesalahan, dan tidak bisa diunduh sebagai PPTX (409). Gambar valid dengan nama sama tetap diproses.
 3. **Gambar di luar bank.** Pillow menggambar latihan tangga nada dan suku kata solmisasi dengan Parnumation 3 serta Arial. Pastikan hash tidak terdaftar, crop otomatis nol, kode tujuh digit tepat dan baris lirik tersedia. Koreksi not pertama hanya mengubah pratinjau sampai disimpan. Periksa konflik revisi lama, TXT, kedua JSON, dan kesetaraan slide gabungan dengan ekspor individual.
 4. **Regresi dan pembandingan.** Periksa sepuluh PPTX dan jumlah halaman terhadap status. Sampel 10 diperiksa terhadap 18 digit dan kelompok `k5j65`. Dengan `CHECK_NOTEBOOKS=1`, bandingkan kode setiap baris sampel 1–9 terhadap 8B dan isi `ppt/slides/slideN.xml` terhadap ekspor 10E. Gabungan sepuluh sampel harus sama urutannya dengan gabungan acuan sembilan sampel diikuti sampel 10. Metadata ZIP dan waktu pembuatan tidak dibandingkan.
 5. **Pengukuran.** `perf_counter` mengukur waktu dari peluncuran klien sampai worker menuntaskan antrean, termasuk pemuatan model, bukan waktu revisi dan pembandingan. `ru_maxrss` adalah puncak memori seluruh proses uji hingga saat itu, dikonversi dari byte di macOS atau KiB di Linux. Angka ini bukan konsumsi tambahan per gambar.
 
-### Hasil acuan lokal
+### Hasil acuan lokal sebelum 11F.1
 
 Pada macOS arm64, CPU dan model tersimpan lokal, antrean 12 pekerjaan selesai dalam 99,16 detik dengan puncak RSS 673,0 MiB. Sepuluh sampel menghasilkan 14 slide, gambar sintetis satu slide, dan gambar putih gagal sesuai harapan. Kode dan 13 slide sampel 1–9 cocok dengan acuan notebook. Dari 11 hasil yang berhasil, 10 masih memerlukan tinjauan.
 
 **Batas.** Klien uji memanggil aplikasi Flask tanpa browser atau jaringan. Kesamaan XML tidak mengukur tampilan PowerPoint native. Gambar sintetis menguji jalur tanpa anotasi, bukan akurasi pada foto atau cetakan baru. Tinjau lirik dan simbol sebelum presentasi.
+
+## Step 11F.1 — Triol terpotong
+
+[Sampel 11](data/sample/sampel11.png) · [Segmentasi](src/notation_detection/segmentation.py) · [Garis](src/notation_detection/lines.py) · [Triol](src/notation_detection/triplets.py) · [Editor](src/notation_detection/editing.py)
+
+Pada baris pertama, lajur `1 7 6` terbaca sebagai satu kotak selebar 113 piksel karena garis ketukan menyentuh tinta di atas `1`. Kotak ini juga mencakup `7` dan `6`, padahal keduanya sudah memiliki komponen sendiri. Menyalin keluaran OCR kelompok akan menggandakan digit. Angka penanda di atas pengapit tidak utuh.
+
+```mermaid
+flowchart TD
+    A[Gambar asli] --> B[Pisahkan komponen not dan lirik]
+    B --> C[Ambil garis mendatar di atas badan angka]
+    C --> D[Pertahankan fragmen miring dan baca digit satu per satu]
+    D --> E{Angka penanda dan pengapit lengkap?}
+    E -->|Ya| F[Validasi triol 7B]
+    E -->|Tidak| G{Dua fragmen di tepi atas dan tiga not satu beam?}
+    G -->|Tidak| H[Ekspor tanpa menambah triol]
+    G -->|Ya| I[Tandai untuk diperiksa tanpa pengali]
+    I --> H
+    I --> J[Konfirmasi manual di editor]
+    J --> K[Perbarui relasi, kode dan PPTX]
+```
+
+### Metode dan batas
+
+1. **Pemisahan baris 2 dan 5B.** Titik oktaf dan huruf tinggi dapat berbagi rentang Y tanpa bersentuhan. Pada pita setinggi minimal `2H`, cari dua kelompok masing-masing minimal tiga karakter dengan celah posisi atas minimal `0,5H`. Cari lembah proyeksi di antara median batas bawah dan atas kedua kelompok. Terima jika jumlah tinta di lembah kurang dari 15% puncak yang lebih kecil dan klasifikasinya not lalu lirik. Setiap komponen utuh mengikuti baris tempat ujung atasnya berada. Kotak boleh beririsan, tetapi tinta hanya boleh muncul sekali. Mask juga memisahkan tinta asing dari crop grayscale lirik.
+2. **Beam yang menempel pada digit di tahap 3.** Periksa komponen lebar yang melintasi tengah angka. Dari opening horizontal, ambil bagian di atas badan angka dengan lebar minimal `1,2H`, rasio lebar terhadap tinggi minimal 4, tinggi maksimal `0,32H`, dan kepadatan minimal 55%. Hapus tinta garis sebelum mencari kotak digit. Fragmen miring di tepi atas yang menaungi sebagian kecil garis lebih panjang tidak dihitung sebagai beam kedua. Ambang OCR tidak diturunkan.
+3. **Bukti terpotong di 7B.** Periksa dua lengan dengan arah berlawanan yang menyentuh tepi atas gambar, masing-masing dalam `0,6H` dari ujung beam utama. Hanya sarankan tiga digit yang jelas pada satu beam tanpa birama, titik durasi atau ritme bertingkat. Jika tidak ada penanda, simpan `clipped_bracket` dalam `triplet_review_candidates` dengan `marker` dan `duration_multiplier` bernilai `null`. Tidak ada simbol triol dalam ekspor awal. Kandidat tanpa penanda tidak dipakai untuk pencocokan IoU penanda.
+4. **Koreksi 11D.** Pengguna dapat mengonfirmasi saran, menambah kelompok sendiri atau menghapus triol. Server memvalidasi tiga not berurutan tanpa tumpang tindih, titik durasi atau garis birama di antaranya. Koreksi memperbarui relasi not, beam dan lirik, rasio 2/3 serta kode 8B. Pratinjau tidak mengubah hasil unduhan sebelum revisi disimpan. Peringatan lain tetap berlaku.
+
+**Regresi.** Periksa keutuhan komponen dan kurva di [uji mask](tests/test_segmentation.py), validasi rentang di [uji editor](tests/test_triplet_editing.py), serta [alur 11 sampel](tests/test_end_to_end.py) sebelum dan sesudah konfirmasi. Sampel 11 bukan tambahan bank pengenalan angka.

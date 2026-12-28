@@ -11,7 +11,7 @@
 <body data-job-id="{{ job_id }}">
 <header><div class="wrap bar">
   <a class="logo" href="/"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#087c69"/><path d="M13 24V11l14-3v13m-14-6 14-3" stroke="white" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="10.5" cy="24.5" rx="4" ry="3.4" fill="white"/><ellipse cx="24.5" cy="21.5" rx="4" ry="3.4" fill="#b0f6c9"/></svg>Notara</a>
-  <a class="back-link" href="/#riwayat">← Kembali ke riwayat</a><span class="local"><i></i>Server lokal</span>
+  <a class="back-link" href="/">← Kembali ke hasil</a><span class="local"><i></i>Server lokal</span>
 </div></header>
 <main class="editor-wrap">
   <div class="editor-heading">
@@ -22,6 +22,7 @@
       <button id="save" class="primary" disabled>Simpan revisi</button>
     </div>
   </div>
+  <p>Revisi hanya berlaku untuk konversi ini. Unduh hasil sebelum menutup tab.</p>
   <p id="message" class="notice" role="alert" hidden></p>
   <fieldset id="workspace" disabled>
     <div class="workspace-grid">
@@ -45,7 +46,7 @@
         <div id="sections">
           <button data-section="notes">Not &amp; tanda</button>
           <button data-section="lyrics">Lirik</button>
-          <button data-section="beams">Garis ketukan</button>
+          <button data-section="beams">Garis ketukan &amp; triol</button>
         </div>
         <select id="line-select" aria-label="Baris partitur" class="line-picker"></select>
       </div>

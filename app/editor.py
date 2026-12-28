@@ -7,7 +7,6 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 
 from flask import Blueprint, abort, current_app, render_template, request, send_file
-from PIL import Image
 
 from notation_detection.editing import apply_edits, editor_lines
 from notation_detection.jobs import publish_status
@@ -41,14 +40,7 @@ def edit_page(job_id):
 def source_image(job_id):
     folder, job, _ = _score(job_id)
     source = folder / 'input' / job['image']
-    with Image.open(source) as image:
-        if image.format in ('JPEG', 'PNG'):
-            return send_file(source, mimetype=image.get_format_mimetype())
-        # Jobs created by the CLI can use formats the browser cannot display.
-        data = BytesIO()
-        image.convert('RGB').save(data, 'PNG')
-    data.seek(0)
-    return send_file(data, mimetype='image/png')
+    return send_file(source)
 
 
 @editor.get('/api/jobs/<job_id>/editor')

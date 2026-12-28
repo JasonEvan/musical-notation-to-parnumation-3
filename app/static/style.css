@@ -42,11 +42,9 @@ a {
 }
 button,
 .outline,
-nav a,
 .logo,
 .local,
 h2,
-#more,
 .action a {
   display: inline-flex;
   align-items: center;
@@ -88,7 +86,6 @@ header {
   border-bottom: 1px solid var(--line);
 }
 .bar,
-nav,
 .heading,
 .row,
 .template,
@@ -105,23 +102,6 @@ nav,
   letter-spacing: -1px;
   font-weight: 750;
   gap: 10px;
-}
-nav {
-  margin-left: 64px;
-  gap: 32px;
-  height: 100%;
-}
-nav a {
-  height: 100%;
-  font-size: 14px;
-  font-weight: 550;
-  color: var(--muted);
-  border-bottom: 3px solid transparent;
-  padding: 3px 4px 0;
-}
-nav a.active {
-  color: var(--green);
-  border-color: currentColor;
 }
 .local {
   margin-left: auto;
@@ -336,16 +316,15 @@ h3 {
   grid-column: 1/-1;
   margin: 0 30px 22px;
 }
-#recent {
-  margin: 34px 0 80px;
-}
-#more {
-  color: var(--green);
-  font-weight: 600;
+#temporary {
+  margin: 14px 0 24px;
   font-size: 14px;
 }
-#more .icon {
-  width: 16px;
+#results {
+  margin: 34px 0 80px;
+}
+#discard {
+  color: var(--green);
 }
 #jobs {
   margin-top: 16px;
@@ -437,11 +416,6 @@ progress {
 }
 .issue {
   grid-column: 2/-1;
-}
-.empty {
-  text-align: center;
-  padding: 38px 16px;
-  font-size: 14px;
 }
 #selection {
   width: 100%;
@@ -632,10 +606,6 @@ li {
   form {
     grid-template-columns: 1.15fr 1fr;
   }
-  nav {
-    margin-left: 32px;
-    gap: 14px;
-  }
   .heading {
     margin: 30px 0 22px;
   }
@@ -662,15 +632,7 @@ li {
   .logo svg {
     width: 30px;
   }
-  nav {
-    margin-left: auto;
-    gap: 10px;
-  }
-  nav a {
-    font-size: 13px;
-  }
-  .local,
-  nav .icon {
+  .local {
     display: none;
   }
   .heading {
@@ -769,7 +731,7 @@ li {
   .info small {
     font-size: 12px;
   }
-  #recent {
+  #results {
     margin-top: 24px;
   }
 }

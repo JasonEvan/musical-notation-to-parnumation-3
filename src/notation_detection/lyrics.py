@@ -174,11 +174,19 @@ def process(data, layout, model, *, preview=None):
     data = Path(data)
     sample = Path(layout['image']).stem
     gray = cv2.imread(str(data / 'processed' / f'{sample}_gray.png'), 0)
+    binary = None
     results = {}
     for line_id, row in rows(layout):
         name = Path(row['file']).stem
         mask = cv2.imread(str(data / 'segmented' / sample / row['file']), 0)
         crop = gray_row(gray, row, layout['transform'])
+        if row.get('component_masked'):
+            if binary is None:
+                binary = cv2.imread(str(data / 'processed' / layout['transform']['file']), 0)
+            x, y, w, h = row['bbox']
+            other_ink = (binary[y:y+h, x:x+w] != 0) & (mask == 0)
+            if other_ink.any():
+                crop = np.where(other_ink, 255, crop)
         result = analyze(model, mask, crop, row, layout, line_id)
         results[name] = result
         save(data / 'recognized' / sample / name / 'lyrics.json', result)

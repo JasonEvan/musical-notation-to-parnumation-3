@@ -3,6 +3,16 @@ import { showDownloads } from './download.js';
 (() => {
   const $ = (id) => document.getElementById(id);
   const base = `/api/jobs/${encodeURIComponent(document.body.dataset.jobId)}`;
+  // Keep the temporary batch available while the user is editing locally.
+  const status = `/api/jobs?id=${encodeURIComponent(document.body.dataset.jobId)}`;
+  setInterval(async () => {
+    try {
+      const response = await fetch(status);
+      if (response.status === 404) showError('Hasil kedaluwarsa. Silakan konversi ulang gambar.');
+    } catch {
+      showError('Server lokal tidak dapat dijangkau.');
+    }
+  }, 60000);
   let model,
     selectedLine = 0,
     selectedEvent = null,
@@ -232,7 +242,7 @@ import { showDownloads } from './download.js';
       picker.append(
         option(
           index,
-          `Baris ${index + 1}${item.events.some((e) => e.review) || item.verses.some((v) => v.some((t) => t.review)) ? ' · perlu diperiksa' : ''}`,
+          `Baris ${index + 1}${item.triplet_review_candidates.length ? ' · periksa triol' : item.events.some((e) => e.review) || item.verses.some((v) => v.some((t) => t.review)) ? ' · perlu diperiksa' : ''}`,
         ),
       ),
     );
@@ -431,6 +441,68 @@ import { showDownloads } from './download.js';
     });
     if (!line.beams.length) beamList.append(el('p', 'Belum ada garis ketukan.', 'hint'));
     beamSection.append(beamList);
+    const tripletSection = el('div', undefined, 'triplet-section');
+    tripletSection.append(
+      el('h3', 'Triol'),
+      el(
+        'p',
+        'Pilih tiga not berurutan tanpa garis birama atau titik durasi di antaranya. Triol tidak boleh tumpang tindih.',
+        'hint',
+      ),
+    );
+    const eventLabels = new Map(endpoints);
+    const names = (ids) => ids.map((id) => eventLabels.get(id)).join(' – ');
+    const addTriplet = (ids) => {
+      line.triplets.push({ digit_ids: ids });
+      changed();
+      render();
+    };
+    const occupied = new Set(line.triplets.flatMap((triplet) => triplet.digit_ids));
+    const choices = line.events.flatMap((event, index) => {
+      const group = line.events.slice(index, index + 3);
+      return group.length === 3 &&
+        group.every((item) => item.kind === 'note' && !occupied.has(item.id))
+        ? [group.map((item) => item.id)]
+        : [];
+    });
+    line.triplets.forEach((triplet, index) => {
+      const row = el('div', undefined, 'triplet-row');
+      row.append(
+        el('span', names(triplet.digit_ids)),
+        button(
+          'Hapus',
+          () => {
+            line.triplets.splice(index, 1);
+            changed();
+            render();
+          },
+          'text-danger',
+        ),
+      );
+      tripletSection.append(row);
+    });
+    for (const candidate of line.triplet_review_candidates) {
+      const choice = choices.find((ids) => ids.every((id, i) => id === candidate.digit_ids[i]));
+      if (!choice) continue;
+      const row = el('div', undefined, 'triplet-row');
+      row.append(
+        el('span', `Pengapit terpotong: ${names(choice)}`, 'review-badge'),
+        button('Konfirmasi triol', () => addTriplet(choice)),
+      );
+      tripletSection.append(row);
+    }
+    if (choices.length) {
+      const picker = select(
+        choices.map((ids, i) => [i, names(ids)]),
+        0,
+      );
+      const row = el('div', undefined, 'triplet-row');
+      row.append(
+        label('Tiga not', picker),
+        button('+ Tambah triol', () => addTriplet(choices[Number(picker.value)])),
+      );
+      tripletSection.append(row);
+    }
     const addBeam = button('+ Tambah garis ketukan', () => {
       const start = eligible.find((e) => e.id === selectedEvent) || eligible[0];
       line.beams.push({ start: start.id, end: start.id, level: 1, box: null });
@@ -439,7 +511,7 @@ import { showDownloads } from './download.js';
       document.querySelector('.beam-row:last-child select').focus();
     });
     addBeam.disabled = !eligible.length;
-    beamSection.append(addBeam);
+    beamSection.append(addBeam, tripletSection);
     root.append(beamSection);
     const lyricSection = el('div', undefined, 'editor-section');
     lyricSection.append(

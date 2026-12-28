@@ -22,9 +22,11 @@ export function addSelection(row, job) {
 }
 
 export function updateSelection() {
-  toolbar.hidden = location.hash !== '#riwayat';
-  if (toolbar.hidden) return;
-  for (const check of document.querySelectorAll('#jobs input[type=checkbox]')) {
+  const checks = document.querySelectorAll('#jobs input[type=checkbox]');
+  toolbar.hidden = checks.length < 2;
+  if (!checks.length) chosen.clear();
+  for (const check of checks) {
+    check.style.visibility = toolbar.hidden ? 'hidden' : 'visible';
     check.checked = chosen.has(check.value);
     check.disabled = !check.checked && chosen.size >= 10;
     check.closest('article').classList.toggle('picked', check.checked);
@@ -102,7 +104,7 @@ submit.onclick = async () => {
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       error.textContent =
-        data.error || 'Hasil tidak tersedia. Muat ulang riwayat dan pilih kembali.';
+        data.error || 'Hasil tidak tersedia. Silakan konversi ulang gambar.';
       return;
     }
     const link = document.createElement('a');

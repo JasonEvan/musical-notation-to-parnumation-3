@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 11F — [pengujian end-to-end](#pengujian-end-to-end-11f). Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar, [mengoreksi hasil](#editor-partitur-11d) dan [mengunduh atau menggabungkan slide](#ekspor-dan-unduhan-11e). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
+**Status:** tahap 11F.1 — [triol terpotong](FLOW.md#step-11f1--triol-terpotong). Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar, [mengoreksi hasil](#editor-partitur-11d) dan [mengunduh atau menggabungkan slide](#ekspor-dan-unduhan-11e). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -193,28 +193,30 @@ Dari root proyek, pasang dependensi ke `.venv` yang sama, lalu jalankan server:
 
 Buka [Notara](http://127.0.0.1:5050). Pilih atau seret 1–10 gambar PNG/JPG statis (maksimal 10 MB dan 12 megapiksel per gambar, 50 MB total). Periksa pratinjau, pilih potongan atas otomatis atau manual dalam piksel, lalu klik **Konversi ke PPTX**. Mode otomatis memakai crop acuan 11A, bukan deteksi kebocoran baru. Satu pengaturan berlaku untuk semua gambar yang dipilih.
 
-Setiap gambar masuk antrean tersendiri. Halaman boleh ditutup selama server tetap hidup. Buka **Riwayat** untuk melihat progres, pesan kesalahan dan mengunduh PPTX per gambar. **Perlu ditinjau** berarti PPTX sudah tersedia tetapi not atau lirik masih perlu diperiksa. Pasang Parnumation 3 dan Arial untuk membuka hasil.
+Setiap gambar masuk antrean tersendiri. Pantau progres di **Hasil konversi**. **Perlu ditinjau** berarti PPTX sudah tersedia tetapi not atau lirik masih perlu diperiksa. Pasang Parnumation 3 dan Arial untuk membuka hasil.
 
-Server ini khusus satu pengguna di komputer lokal, tanpa autentikasi. Riwayat mencakup hasil CLI dan web di `data/jobs/`. Folder ini menyimpan gambar dan hasil sampai dihapus manual. Jangan mengekspos server ke jaringan. Lihat [metode 11C](FLOW.md#step-11c--aplikasi-flask-lokal).
+**Aplikasi tidak menyimpan riwayat.** Unduh hasil sebelum memuat ulang, menutup halaman atau memulai konversi baru. **Hapus hasil** membuang seluruh unggahan aktif beserta revisinya. Berkas sementara yang ditinggalkan dibersihkan setelah 30 menit tanpa kontak dengan halaman. Berkas yang sudah diunduh tetap ada.
+
+Server ini khusus satu pengguna di komputer lokal, tanpa autentikasi. Jangan mengekspos server ke jaringan. Web tidak membaca atau menulis `data/jobs/`. Hasil lama dan keluaran CLI di sana tidak dihapus. Lihat [metode 11C](FLOW.md#step-11c--aplikasi-flask-lokal).
 
 ## Editor partitur (11D)
 
-1. Dari **Riwayat**, klik **Edit**. Pekerjaan yang gagal setelah partitur terbentuk juga bisa dibuka. Jika gagal sebelum tahap itu, perbaiki masukan dan unggah ulang.
+1. Dari **Hasil konversi**, klik **Edit**. Pekerjaan yang gagal setelah partitur terbentuk juga bisa dibuka. Jika gagal sebelum tahap itu, perbaiki masukan dan unggah ulang.
 2. Pilih kotak pada gambar asli atau baris yang ingin dikoreksi. Kotak kuning menandai hasil yang perlu diperiksa, bukan kepastian bahwa OCR salah. Matikan **Deteksi** untuk melihat gambar tanpa kotak.
-3. **Not & tanda:** ganti angka `0–7` dan oktaf `−2` sampai `+2`. Nada istirahat `0` tidak memakai titik oktaf. Tambah atau hapus titik durasi dan garis birama. **Garis ketukan:** pilih awal, akhir dan tingkat beam. **Lirik:** perbaiki teks tiap suku kata atau kosongkan tanda baca dan tanda hubung yang keliru.
+3. **Not & tanda:** ganti angka `0–7` dan oktaf `−2` sampai `+2`. Nada istirahat `0` tidak memakai titik oktaf. Tambah atau hapus titik durasi dan garis birama. **Garis ketukan & triol:** pilih awal, akhir dan tingkat beam. Jika pengapit terpotong, periksa tiga not yang disarankan lalu pilih **Konfirmasi triol** hanya jika benar. Untuk rentang lain pilih tiga not berurutan dan klik **+ Tambah triol**. Klik **Hapus** untuk membatalkan kelompok. **Lirik:** perbaiki teks tiap suku kata atau kosongkan tanda baca dan tanda hubung yang keliru.
 4. Klik **Perbarui** untuk melihat slide Mazmur tanpa menyimpan atau mengulang OCR. Gunakan panah untuk berpindah slide. Pilih **Simpan revisi**, lalu **Unduh**. Perubahan yang belum disimpan hilang jika halaman ditutup.
 
-Setiap penyimpanan menulis partitur, kode, layout, dan PPTX ke `data/jobs/<id>/revisions/<nomor>/`. Unduhan di Riwayat mengikuti revisi terakhir. Gambar dan hasil asli tidak ditimpa. Pratinjau Pillow memakai metrik 10B, bukan render PowerPoint native. Jumlah digit dan suku kata mengikuti deteksi awal. Jika dua digit menyatu pada hasil lama, unggah ulang untuk menjalankan 11C.1. [Metode dan batas 11D](FLOW.md#step-11d--editor-dan-pratinjau-slide).
+Revisi berada di folder sementara unggahan aktif. Pilih **Kembali ke hasil** untuk mengunduh revisi terakhir atau menggabungkannya dengan gambar lain. Pratinjau Pillow memakai metrik 10B, bukan render PowerPoint native. Jumlah digit dan suku kata mengikuti deteksi awal. [Metode dan batas 11D](FLOW.md#step-11d--editor-dan-pratinjau-slide).
 
 ## Ekspor dan unduhan (11E)
 
-Klik **Unduh** di hasil konversi, Riwayat, atau editor. Pilih **Slide PowerPoint** untuk PPTX Mazmur, **Teks Parnumation** untuk kode not ringkas per baris, **Kode Parnumation** untuk JSON berisi kode dan relasi lirik, atau **Partitur terstruktur** untuk JSON berisi simbol dan koordinat. Simpan koreksi di editor terlebih dahulu.
+Klik **Unduh** di hasil konversi atau editor. Pilih **Slide PowerPoint** untuk PPTX Mazmur, **Teks Parnumation** untuk kode not ringkas per baris, **Kode Parnumation** untuk JSON berisi kode dan relasi lirik, atau **Partitur terstruktur** untuk JSON berisi simbol dan koordinat. Simpan koreksi di editor terlebih dahulu.
 
-Untuk satu presentasi dari beberapa gambar, buka **Riwayat**, centang 2–10 hasil selesai sesuai urutan yang diinginkan, lalu klik **Gabungkan PPTX**. Gunakan ↑ dan ↓ untuk mengubah urutan gambar, lalu klik **Unduh PPTX gabungan**. Setiap gambar menyertakan seluruh slide-nya. `Mazmur-gabungan.pptx` masuk ke lokasi unduhan browser, bukan folder pekerjaan. Pasang Arial dan Parnumation 3 di komputer presentasi. [Metode dan batas 11E](FLOW.md#step-11e--ekspor-dan-unduhan).
+Untuk satu presentasi dari beberapa gambar, unggah semuanya sekaligus, centang 2–10 hasil selesai sesuai urutan yang diinginkan, lalu klik **Gabungkan PPTX**. Gunakan ↑ dan ↓ untuk mengubah urutan gambar, lalu klik **Unduh PPTX gabungan**. Setiap gambar menyertakan seluruh slide-nya. `Mazmur-gabungan.pptx` masuk ke lokasi unduhan browser, bukan folder pekerjaan. Pasang Arial dan Parnumation 3 di komputer presentasi. [Metode dan batas 11E](FLOW.md#step-11e--ekspor-dan-unduhan).
 
 ## Pengujian end-to-end (11F)
 
-Jalankan dari akar proyek tanpa menyalakan server. Pengujian memakai model OCR asli dan folder pekerjaan sementara. Riwayat lokal tidak disentuh.
+Jalankan dari akar proyek tanpa menyalakan server. Pengujian memakai model OCR asli dan folder pekerjaan sementara.
 
 ```bash
 PYTHONPATH=src:. .venv/bin/python -m unittest discover -s tests -p test_end_to_end.py -v
@@ -265,9 +267,9 @@ Ganti `image_path` dengan lokasi gambar sendiri. Gunakan kembali `pipeline` untu
 - Simpan hasil sebagai struktur data terlebih dahulu. Jangan langsung menyusun string Parnumation: setelah posisi dan hubungan simbol hilang, sulit membetulkan durasi atau menyelaraskan lirik.
 - Aplikasi Flask, CLI dan notebook berbagi modul inferensi `src/notation_detection/`. Notebook menambahkan eksperimen, visualisasi dan evaluasi.
 
-## Sepuluh sampel acuan
+## Sebelas sampel acuan
 
-Nomor mengikuti urutan analisis awal. Sampel 1–9 berasal dari tangkapan layar 2026-12-27, sampel 10 dari 2026-12-28. Waktu di setiap judul merujuk ke nama file asli.
+Nomor mengikuti urutan analisis awal. Sampel 1–9 berasal dari tangkapan layar 2026-12-27, sampel 10–11 dari 2026-12-28. Waktu di setiap judul merujuk ke nama file asli.
 
 ### Sampel 1 — Notasi dasar (11.19.56)
 
@@ -327,7 +329,13 @@ Pada evaluasi terpisah pertama, titik huruf `i` dalam `mi.` memicu label notasi.
 
 ![Angka 5 dan 6 menyatu pada kata lu](data/sample/sampel10.png)
 
-[Step 11C.1](FLOW.md#step-11c1--pemisahan-digit-berdempetan) memisahkan `56` di atas `lu` menjadi dua not sebelum menentukan relasi titik dan lirik. Sampel ini menguji regresi, bukan tambahan bank digit. Jalankan `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -p test_touching_digits.py` untuk menguji dengan OCR asli. Unggah ulang gambar yang sebelumnya gagal; riwayat lama tidak ditimpa.
+[Step 11C.1](FLOW.md#step-11c1--pemisahan-digit-berdempetan) memisahkan `56` di atas `lu` menjadi dua not sebelum menentukan relasi titik dan lirik. Sampel ini menguji regresi, bukan tambahan bank digit. Jalankan `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -p test_touching_digits.py` untuk menguji dengan OCR asli.
+
+### Sampel 11 — Pengapit triol terpotong (21.56.59)
+
+![Garis ketukan menempel pada not pertama kelompok 1 7 6](data/sample/sampel11.png)
+
+Unggah ulang gambar jika hasil lama berhenti di `digit_016`. Periksa baris pertama di editor. Garis dipisahkan dari digit dan kedua fragmen lengkung dipertahankan. Tanpa angka penanda yang terbaca, ekspor awal tidak menambahkan triol. [Metode dan batas 11F.1](FLOW.md#step-11f1--triol-terpotong).
 
 ## Alur pemrosesan
 
@@ -388,6 +396,7 @@ flowchart TD
     S11 --> X11[11E. Unduh hasil atau gabungkan PPTX]
     E11 -->|Simpan revisi| X11
     X11 --> T11[11F. Pengujian end-to-end]
+    T11 --> F11[11F.1. Triol terpotong]
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -467,9 +476,10 @@ notation_detection/
 │   ├── static/
 │   ├── __init__.py       # Factory Flask dan worker
 │   ├── editor.py         # Koreksi, pratinjau dan penyimpanan revisi
+│   ├── uploads.py        # Masa aktif dan pembersihan unggahan sementara
 │   └── routes.py         # Unggahan, status dan unduhan
 ├── data/
-│   ├── jobs/            # Sumber, status, hasil antara dan ekspor per ID
+│   ├── jobs/            # Hasil persisten CLI, bukan penyimpanan web
 │   ├── sample/          # Gambar asli untuk eksperimen
 │   ├── processed/       # Gambar hasil preprocessing dan mask
 │   ├── segmented/       # Potongan baris dan layout.json per gambar
@@ -516,12 +526,14 @@ notation_detection/
 │   └── pipeline.py      # API konversi satu gambar
 ├── tests/
 │   ├── test_end_to_end.py     # Unggah, OCR, revisi, ekspor dan pembanding notebook
+│   ├── test_segmentation.py   # Keutuhan tinta antarbaris dan pengapit
+│   ├── test_triplet_editing.py # Koreksi dan validasi triol
 │   └── test_touching_digits.py # Regresi digit berdempetan
 ├── notebooks/
 └── requirements.txt
 ```
 
-Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/`, `data/val/`, dan `data/test/`. Gunakan gambar baru di luar sepuluh sampel regresi untuk mengukur generalisasi.
+Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/`, `data/val/`, dan `data/test/`. Gunakan gambar baru di luar sebelas sampel regresi untuk mengukur generalisasi.
 
 ## Urutan pengerjaan
 
@@ -535,4 +547,4 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 8. **Parnumation.** Ukur kedua font (8A), susun kode (8B), tata letak (8C), lalu bandingkan dengan gambar sumber (8D).
 9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).
 10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), validasi render (10D), lalu koreksi tipografi dan ukur ulang (10E).
-11. **Aplikasi.** Jalankan satu gambar tanpa notebook (11A), otomatisasi pekerjaan (11B), unggah dari Flask (11C), pisahkan digit berdempetan (11C.1), koreksi partitur melalui pratinjau (11D), unduh hasil atau gabungkan presentasi (11E), lalu uji alur lengkap (11F).
+11. **Aplikasi.** Jalankan satu gambar tanpa notebook (11A), otomatisasi pekerjaan (11B), unggah dari Flask (11C), pisahkan digit berdempetan (11C.1), koreksi partitur melalui pratinjau (11D), unduh hasil atau gabungkan presentasi (11E), uji alur lengkap (11F) dan periksa triol terpotong (11F.1).

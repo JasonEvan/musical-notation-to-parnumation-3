@@ -2,12 +2,13 @@ from io import BytesIO
 from pathlib import Path
 import re
 
-from flask import Blueprint, abort, current_app, render_template, request, send_file
+from flask import Blueprint, abort, current_app, g, render_template, request, send_file
 from PIL import Image
 
 from notation_detection.jobs import ConversionJob
 from notation_detection.preprocessing import PreprocessConfig
 from notation_detection.storage import load
+from .uploads import Upload
 
 web = Blueprint('web', __name__)
 FORMATS = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG'}
@@ -70,39 +71,54 @@ def submit():
     config = PreprocessConfig(crop_top_px=crop) if crop is not None else None
     pipeline = current_app.extensions['pipeline']
     worker = current_app.extensions['executor']
+    upload = Upload(current_app.config['UPLOAD_TEMP_DIR'])
     jobs = []
     for file in files:
-        job = ConversionJob(current_app.config['JOBS_DIR'], file.filename, 'mazmur', None)
+        job = ConversionJob(upload.root, file.filename, 'mazmur', None)
         job.source.parent.mkdir()
         file.save(job.source)
         job.queue()
-        jobs.append(job.status.copy())
-        worker.submit(pipeline.run_job, job, config=config)
-    return {'jobs': jobs}, 202
+        upload.ids.append(job.folder.name)
+        jobs.append(job)
+    current_app.extensions['uploads'].register(upload)
+    queued = [job.status.copy() for job in jobs]
+    for job in jobs:
+        worker.submit(upload.run, pipeline, job, config)
+    return {'jobs': queued}, 202
+
+
+@web.post('/api/jobs/<job_id>/discard')
+def discard(job_id):
+    current_app.extensions['uploads'].discard(job_id)
+    return '', 204
+
+
+@web.after_app_request
+def prevent_storage(response):
+    if request.path.startswith(('/api/', '/jobs/')):
+        response.cache_control.no_store = True
+    return response
 
 
 def status_file(job_id):
-    if not re.fullmatch('[a-f0-9]{32}', job_id):
+    upload = current_app.extensions['uploads'].acquire(job_id)
+    if upload is None:
         abort(404)
-    path = current_app.config['JOBS_DIR'] / job_id / 'status.json'
-    if not path.is_file():
-        abort(404)
-    return path
+    g.setdefault('uploads', set()).add(upload)
+    return upload.root / job_id / 'status.json'
 
 
 @web.get('/api/jobs')
-def history():
-    ids = request.args.getlist('id')
-    paths = (map(status_file, ids) if ids else current_app.config['JOBS_DIR'].glob('*/status.json'))
+def statuses():
     jobs = []
-    for path in paths:
+    for job_id in request.args.getlist('id'):
+        path = status_file(job_id)
         job = load(path)
         job['editable'] = job['state'] == 'completed' or (
             job['state'] == 'failed' and
             (path.parent / 'interpreted' / Path(job['image']).stem / 'notation.json').is_file())
         jobs.append(job)
-    jobs.sort(key=lambda job: job['started_at'], reverse=True)
-    return {'jobs': jobs}, 200, {'Cache-Control': 'no-store'}
+    return {'jobs': jobs}
 
 
 def score_path(folder, job):

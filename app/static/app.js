@@ -19,6 +19,8 @@ const selected = [];
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 let busy = false;
 let timer;
+let ids = [];
+const editorKey = 'notara:editor';
 
 function message(selector, text = '') {
   const element = $(selector);
@@ -105,6 +107,10 @@ function renderJob(job) {
   if (job.editable) {
     const edit = document.createElement('a');
     edit.href = `/jobs/${job.id}/edit`;
+    edit.onclick = (event) => {
+      if (!event.metaKey && !event.ctrlKey && !event.shiftKey)
+        sessionStorage.setItem(editorKey, JSON.stringify(ids));
+    };
     edit.textContent = 'Edit';
     edit.setAttribute('aria-label', `Edit ${job.image}`);
     row.querySelector('.action').append(edit);
@@ -119,7 +125,7 @@ function renderJob(job) {
   } else if (job.state === 'completed') {
     label.textContent = job.needs_review ? 'Perlu ditinjau' : 'Selesai';
     row.classList.toggle('review', job.needs_review);
-    if (location.hash === '#riwayat') addSelection(row, job);
+    addSelection(row, job);
     const download = document.createElement('button');
     download.className = 'outline';
     download.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#down"/></svg>Unduh';
@@ -136,47 +142,49 @@ function renderJob(job) {
 }
 
 function render() {
-  const history = location.hash === '#riwayat';
-  form.hidden = $('#more').hidden = history;
-  $('h1').textContent = history ? 'Riwayat konversi' : 'Konversi not angka';
-  $('.heading p').textContent = history
-    ? 'Pantau proses dan unduh hasil yang tersimpan di perangkat ini.'
-    : 'Ubah gambar partitur menjadi slide PowerPoint yang bisa diedit.';
-  document
-    .querySelectorAll('nav a')
-    .forEach((a) => a.classList.toggle('active', a.hash === (history ? '#riwayat' : '#konverter')));
-  $('#list-title').textContent = history ? `Semua konversi (${jobs.size})` : 'Konversi terbaru';
-  const sorted = [...jobs.values()].sort((a, b) => b.started_at.localeCompare(a.started_at));
-  const visible = history ? sorted : sorted.filter((job, i) => i < 3 || active(job));
-  $('#jobs').replaceChildren(...visible.map(renderJob));
+  $('#results').hidden = !jobs.size;
+  $('#jobs').replaceChildren(...Array.from(jobs.values(), renderJob));
   updateSelection();
-  if (!visible.length)
-    $('#jobs').innerHTML = '<p class="empty">Belum ada konversi. Hasil akan muncul di sini.</p>';
 }
 
-const active = (job) => ['queued', 'running'].includes(job.state);
-function merge(list) {
-  for (const job of list) {
-    const old = jobs.get(job.id);
-    if (!old || old.updated_at <= job.updated_at) jobs.set(job.id, job);
-  }
+function reset() {
+  clearTimeout(timer);
+  ids = [];
+  jobs.clear();
+  message('#network');
   render();
 }
 
-async function refresh(full = false) {
-  const pending = [...jobs.values()].filter(active);
-  const query = full ? '' : '?' + new URLSearchParams(pending.map((job) => ['id', job.id]));
+function discard() {
+  if (ids.length) navigator.sendBeacon(`/api/jobs/${ids[0]}/discard`);
+  reset();
+}
+$('#discard').onclick = discard;
+
+async function refresh() {
+  const current = ids;
+  if (!current.length) return;
+  clearTimeout(timer);
+  const query = new URLSearchParams(current.map((id) => ['id', id]));
   try {
-    const response = await fetch('/api/jobs' + query);
+    const response = await fetch('/api/jobs?' + query);
+    if (current !== ids) return;
+    if (response.status === 404) {
+      reset();
+      return message('#network', 'Hasil sudah tidak tersedia. Silakan konversi ulang gambar.');
+    }
     if (!response.ok) throw new Error();
-    merge((await response.json()).jobs);
+    const result = await response.json();
+    if (current !== ids) return;
+    for (const job of result.jobs) jobs.set(job.id, job);
+    render();
     message('#network');
-    clearTimeout(timer);
-    if ([...jobs.values()].some(active)) timer = setTimeout(refresh, 1000);
+    const running = result.jobs.some((job) => ['queued', 'running'].includes(job.state));
+    timer = setTimeout(refresh, running ? 1000 : 60000);
   } catch {
+    if (current !== ids) return;
     message('#network', 'Status belum tersedia. Mencoba terhubung kembali…');
-    clearTimeout(timer);
-    timer = setTimeout(() => refresh(true), 4000);
+    timer = setTimeout(refresh, 4000);
   }
 }
 
@@ -194,22 +202,28 @@ form.onsubmit = async (event) => {
     const result = await response.json();
     if (!response.ok) return message('#error', result.error);
     selected.splice(0).forEach((item) => URL.revokeObjectURL(item.url));
-    merge(result.jobs);
+    discard();
+    ids = result.jobs.map((job) => job.id);
+    for (const job of result.jobs) jobs.set(job.id, job);
+    render();
     refresh();
-    $('#recent').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    $('#results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch {
-    message('#error', 'Unggahan gagal. Periksa koneksi ke server lokal dan riwayat konversi.');
+    message('#error', 'Unggahan gagal. Periksa koneksi ke server lokal.');
   } finally {
     busy = $('#start').disabled = false;
     selection();
   }
 };
-window.addEventListener('pageshow', (event) => {
-  if (event.persisted) refresh(true);
+// Only hand off the current IDs when navigating to the editor in this tab.
+window.addEventListener('pagehide', () => {
+  if (sessionStorage.getItem(editorKey)) reset();
+  else discard();
 });
-window.onhashchange = () => {
-  render();
-  refresh(true);
-};
-render();
-refresh(true);
+window.addEventListener('pageshow', () => {
+  const returning = sessionStorage.getItem(editorKey);
+  if (!returning) return;
+  sessionStorage.removeItem(editorKey);
+  ids = JSON.parse(returning);
+  refresh();
+});

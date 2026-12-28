@@ -115,6 +115,40 @@ def associate(box, marker_value, digits, lines, dots):
                 duration_dot_ids=durations, review_reasons=reasons)
 
 
+def _clipped_brackets(arms, lines, digits, dots, notation, transform):
+    # A missing numeral is not an OCR vote. Only suggest a range if the two
+    # edge fragments flank a single beam containing three separate notes.
+    if notation['bbox'][1] != 0:
+        return
+    edge = [arm for arm in arms if arm['box'][1] == 0]
+    if len(edge) < 2:
+        return
+    tolerance = .6 * lines['digit_height']
+    for beam in lines['beams']:
+        x, y, w, _ = beam['bbox']
+        if beam['level'] != 1 or y == 0:
+            continue
+        left, right = [], []
+        for arm in edge:
+            u, _, width, height = arm['box']
+            if height > y:
+                continue
+            if arm['side'] == 'left' and abs(u-x) <= tolerance and u+width < x+w/2:
+                left.append(arm['box'])
+            if arm['side'] == 'right' and abs(u+width-x-w) <= tolerance and u > x+w/2:
+                right.append(arm['box'])
+        if len(left) != 1 or len(right) != 1:
+            continue
+        relation = associate(beam['bbox'], None, digits, lines, dots)
+        if relation['review_reasons'] != ['uncertain_marker']:
+            continue
+        relation['review_reasons'] = ['clipped_bracket']
+        pair = left + right
+        yield dict(reason='clipped_bracket', marker=None,
+                   arms=[location(b, notation, transform) for b in pair],
+                   **location(enclosing_box(pair), notation, transform), **relation)
+
+
 def decide(groups):
     # Jangan memilih salah satu rentang tumpang tindih berdasarkan urutan iterasi.
     usage = Counter(key for g in groups for key in g['digit_ids'])
@@ -170,6 +204,11 @@ def process(data, layout, model, *, debug=False):
                                arms=[location(b, notation, transform) for b in pair],
                                **location(bounds, notation, transform),
                                **associate(bounds, value, digits, lines, dots['dots'])))
+        for candidate in _clipped_brackets(arms, lines, digits, dots['dots'], notation, transform):
+            if any(g['digit_ids'] == candidate['digit_ids'] for g in groups):
+                continue
+            candidate['id'] = f'triplet_{len(groups)+1:03d}'
+            groups.append(candidate)
         decide(groups)
         rows.append(dict(line_id=line['id'], notation=notation['file'],
                          triplets=[g for g in groups if not g['needs_review']],

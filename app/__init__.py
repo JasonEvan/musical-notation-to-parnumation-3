@@ -1,23 +1,24 @@
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 from flask import Flask
 
 from notation_detection.pipeline import NotationPipeline
 from .routes import web
 from .editor import editor
+from .uploads import Uploads
 
 
 def create_app(config=None):
     app = Flask(__name__)
     app.config.from_mapping(
-        JOBS_DIR=Path(app.root_path).parent / 'data/jobs',
+        UPLOAD_TEMP_DIR=None,
         TRUSTED_HOSTS=['localhost', '127.0.0.1'],
         MAX_CONTENT_LENGTH=51 * 1024 * 1024,
         MAX_FORM_PARTS=12,
     )
     if config:
         app.config.update(config)
+    app.extensions['uploads'] = Uploads()
     app.extensions['pipeline'] = NotationPipeline()
     app.extensions['executor'] = ThreadPoolExecutor(max_workers=1, thread_name_prefix='notation')
     app.register_blueprint(web)

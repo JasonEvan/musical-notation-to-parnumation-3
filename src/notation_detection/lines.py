@@ -80,6 +80,36 @@ def beam_parts(strokes, unit):
             yield [x, y, w, h]
 
 
+def _attached_beams(horizontal, labels, stats, top, unit, strokes):
+    # A stroke connected to a digit may enclose other, independent digits in
+    # its bounding box. Separate the flat part before extracting digit crops.
+    for label, (x, y, w, h, _) in enumerate(stats, 1):
+        if w < 1.2 * unit or y + h < top + .5 * unit or y >= top:
+            continue
+        region = np.s_[y:y+h, x:x+w]
+        local = np.where(labels[region] == label, horizontal[region], 0)
+        for u, v, width, height, ink in components(local)[1]:
+            if (y + v + height <= top and width >= 1.2 * unit and width >= 4 * height
+                    and height <= .32 * unit and ink >= .55 * width * height):
+                region = np.s_[y+v:y+v+height, x+u:x+u+width]
+                strokes[region][labels[region] == label] = 255
+                yield [x + u, y + v, width, height]
+
+
+def _edge_fragment(box, groups, labels, unit):
+    # A clipped arc can look like a short beam above a longer one. Keep
+    # sloping edge ink for Step 7B, but never reject a flat edge stroke.
+    x, y, w, h = box
+    if y or h < 2 or not any(v >= h and a >= 2*w and u <= x and x+w <= u+a
+                            and v <= unit for u, v, a, _ in groups):
+        return False
+    strip = labels[:h, x:x+w]
+    k = max(1, round(.15*w))
+    left = np.nonzero(strip[:, :k])[0]
+    right = np.nonzero(strip[:, -k:])[0]
+    return left.size and right.size and abs(np.median(left) - np.median(right)) >= .045 * unit
+
+
 def detect_beams(horizontal, labels, stats, top, unit):
     strokes = horizontal_strokes(horizontal, labels, stats, top, unit)
     pieces = beam_parts(strokes, unit)
@@ -95,12 +125,13 @@ def detect_beams(horizontal, labels, stats, top, unit):
         else:
             groups.append([x, y, w, h])
 
+    groups.extend(_attached_beams(horizontal, labels, stats, top, unit, strokes))
     # Proses dari atas ke bawah agar induk sudah tersedia saat menilai anak.
     accepted = np.zeros_like(horizontal)
     beams = []
     for box in sorted(groups, key=lambda box: (box[1], box[0])):
         x, y, w, h = box
-        if w < 0.5 * unit or top - (y + h) > unit:
+        if w < 0.5 * unit or top - (y + h) > unit or _edge_fragment(box, groups, labels, unit):
             continue
         parent = None
         for other in reversed(beams):

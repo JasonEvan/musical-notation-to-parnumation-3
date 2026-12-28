@@ -54,7 +54,11 @@ def editor_lines(notation):
             verses.append([dict(text=t['text'], kind=t['type'], box=t.get('bbox_original'),
                                 review=bool(t.get('crop_confidence', 1) < .9 or t['id'] in uncertain))
                            for t in verse['tokens']])
-        result.append(dict(line_id=line['line_id'], events=events, beams=beams, verses=verses))
+        result.append(dict(line_id=line['line_id'], events=events, beams=beams, verses=verses,
+                           triplets=[dict(digit_ids=list(t['digit_ids'])) for t in line['triplets']],
+                           triplet_review_candidates=[dict(digit_ids=c['digit_ids'], reason=c['reason'])
+                                                      for c in line['triplet_review_candidates']
+                                                      if c.get('reason') == 'clipped_bracket']))
     return result
 
 
@@ -122,6 +126,21 @@ def _validate(source, submitted):
             if signature in signatures:
                 _fail('Beam duplikat tidak valid.')
             signatures.add(signature)
+        triplets = row.get('triplets')
+        if not isinstance(triplets, list):
+            _fail('Daftar triplet tidak valid.')
+        used = set()
+        for triplet in triplets:
+            ids = triplet.get('digit_ids') if isinstance(triplet, dict) else None
+            if (not isinstance(ids, list) or len(ids) != 3
+                    or any(not isinstance(key, str) or key not in index for key in ids)):
+                _fail('Triplet harus berisi tiga not.')
+            start = index[ids[0]]
+            if [e['id'] for e in events[start:start+3] if e['kind'] == 'note'] != ids:
+                _fail('Triplet harus terdiri dari tiga not berurutan tanpa tanda di antaranya.')
+            if used.intersection(ids):
+                _fail('Triplet tidak boleh tumpang tindih.')
+            used.update(ids)
         verses = row.get('verses')
         if not isinstance(verses, list) or len(verses) != len(old['verses']):
             _fail('Jumlah bait tidak sesuai.')
@@ -140,6 +159,7 @@ def _validate(source, submitted):
 def _semantic(row):
     return ([(e['id'], e['kind'], e.get('value'), e.get('octave')) for e in row['events']],
             [(b['start'], b['end'], b['level']) for b in row['beams']],
+            [tuple(t['digit_ids']) for t in row['triplets']],
             [[(t['kind'], t['text']) for t in verse] for verse in row['verses']])
 
 
@@ -273,15 +293,46 @@ def _edit_line(line, old, row):
             beam['parent_id'] = None
     line['dots'] = list(dots.values())
     line['beams'] = new_beams
-    for verse, edited in zip(line['lyrics'], row['verses']):
-        _replace_lyrics(verse, edited)
-    for triplet in line['triplets']:
-        triplet['beam_ids'] = [b['id'] for b in new_beams
-                               if all(b['id'] in notes[key]['beam_ids'] for key in triplet['digit_ids'])]
-        triplet['duration_dot_ids'] = [dot for key in triplet['digit_ids'] for dot in notes[key]['duration_dot_ids']]
-    if rest_changed or bars_changed:
+    return rest_changed or bars_changed
+
+
+def _update_triplets(line, submitted, realign):
+    notes = {n['id']: n for n in line['digits']}
+    previous = {tuple(t['digit_ids']): t for t in line['triplets']}
+    used = {t['id'] for t in line['triplets']}
+    for note in notes.values():
+        note['triplet_id'] = None
+        note['duration_multiplier'] = None
+    line['triplets'] = []
+    number = 1
+    confirmed = set()
+    for entry in submitted:
+        ids = tuple(entry['digit_ids'])
+        triplet = previous.get(ids)
+        if triplet is None:
+            while f'edit_triplet_{number}' in used:
+                number += 1
+            triplet = dict(id=f'edit_triplet_{number}', digit_ids=list(ids), marker=dict(value='3'),
+                           manual=True, needs_review=False, duration_multiplier=dict(numerator=2, denominator=3))
+            number += 1
+            confirmed.add(ids)
+        triplet['beam_ids'] = [b['id'] for b in line['beams']
+                               if all(b['id'] in notes[key]['beam_ids'] for key in ids)]
+        triplet['duration_dot_ids'] = [dot for key in ids for dot in notes[key]['duration_dot_ids']]
+        line['triplets'].append(triplet)
+        for key in ids:
+            notes[key]['triplet_id'] = triplet['id']
+            notes[key]['duration_multiplier'] = triplet['duration_multiplier']
+    line['triplet_review_candidates'] = [c for c in line['triplet_review_candidates']
+                                         if tuple(c['digit_ids']) not in confirmed]
+    if realign:
         rules = curve_rules(line['digits'], line['curves'], set(line['confirmed_tie_ids']))
         line['lyrics'] = [refine(verse, line['digits'], line['barlines'], line['curves'], rules) for verse in line['lyrics']]
+    else:
+        for verse in line['lyrics']:
+            for link in verse['alignments']:
+                link['triplet_ids'] = sorted({notes[key]['triplet_id'] for key in link['digit_ids']
+                                              if notes[key]['triplet_id']})
     line['symbol_review'] = bool(line['pending_curve_ids'] or line['triplet_review_candidates']
                                  or line['unpaired_markers'] or line['ambiguous_vertical']
                                  or any(n['needs_review'] for n in line['digits']))
@@ -298,11 +349,12 @@ def apply_edits(notation, lines):
         if before == after:
             continue
         changed = True
-        if before[:2] == after[:2]:
+        if before[3] != after[3]:
             for verse, edited in zip(line['lyrics'], row['verses']):
                 _replace_lyrics(verse, edited)
-        else:
-            _edit_line(line, old, row)
+        if before[:3] != after[:3]:
+            realign = before[:2] != after[:2] and _edit_line(line, old, row)
+            _update_triplets(line, row['triplets'], realign)
     if changed:
         notation['needs_review'] = bool(notation['unpaired_lyrics'] or any(line['needs_review'] for line in notation['lines']))
     return notation
