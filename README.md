@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 10A, ekstraksi profil tampilan dari slide 2 presentasi acuan. Profil belum diterapkan ke PPTX 9A. Ekspor yang ada tetap memakai tata letak 8C.
+**Status:** tahap 10B, tata letak dan pratinjau mengikuti profil Mazmur. PPTX 9A tetap memakai layout 8C sampai tahap ekspor bertema 10C.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -158,6 +158,14 @@ Letakkan `Mzm BPI 3 Januari 2027.pptx` di akar proyek. Instal `requirements-pptx
 - [Profil Mazmur](assets/templates/mazmur.json) menyimpan gaya dan baseline dalam poin, tanpa teks lagu. `Run All` menulis ulang profil. Untuk acuan lain, ubah `reference`, `slide_number` (mulai 1) dan `profile_name` sekaligus.
 - Periksa `data/debug/templates/mazmur/reference.png` dan `measurements.json`. Lihat [metode 10A](FLOW.md#step-10a--ekstraksi-gaya-template) untuk batas template yang didukung.
 
+## Menjalankan tahap 10B — tata letak Mazmur
+
+Dengan kernel `.venv`, jalankan [10b_template_layout.ipynb](notebooks/10b_template_layout.ipynb) setelah 7C, 8A dan 8B. Gunakan `assets/templates/mazmur.json` dari 10A. PowerPoint dan presentasi asli tidak dibutuhkan untuk tahap ini. Gunakan `ARIAL_TTF` seperti pada 8C.
+
+- `data/output/templates/mazmur/<sampel>/layout.json` berisi kode not, token lirik, posisi absolut, gaya dan identitas baris asal.
+- `data/debug/templates/mazmur/layout/<sampel>/slide_NN.png` adalah pratinjau; periksa `data/debug/templates/mazmur/layout/metrics.json` untuk jumlah pergeseran jangkar dan irisan tinta.
+- Lihat [metode dan batas 10B](FLOW.md#step-10b--tata-letak-mazmur). Jangan gunakan layout ini langsung pada eksportir 9A.
+
 ## Keputusan utama
 
 - Gunakan OpenCV untuk bentuk dan tata letak, PaddleOCR untuk membaca angka dan lirik, lalu analisis hubungan antarelemen berdasarkan koordinat. Pengenalan simbol musik (OMR) membutuhkan konteks yang tidak diberikan OCR teks saja.
@@ -264,8 +272,8 @@ flowchart TD
     L8 --> V9
     V8 --> V9
     Ref[Slide 2 acuan dan PDF PowerPoint] --> T10[10A. Profil template]
-    T10 -.-> L10[10B. Tata letak sesuai template]
-    L8 -.-> L10
+    T10 --> L10[10B. Tata letak sesuai template]
+    I --> L10
     L10 -.-> E10[10C. Ekspor bertema]
     E10 -.-> V10[10D. Validasi terhadap acuan]
 ```
@@ -368,6 +376,7 @@ notation_detection/
 │   ├── pptx_export.py   # Ekspor teks PowerPoint tahap 9A
 │   ├── powerpoint_validation.py # Audit PDF dan raster PowerPoint tahap 9B
 │   ├── template_style.py # Ekstraksi gaya dan baseline tahap 10A
+│   ├── template_layout.py # Tata letak Mazmur tahap 10B
 │   ├── analysis/        # spatial.py, notation.py
 │   ├── exporters/       # json_exporter.py, text_exporter.py, html_exporter.py
 │   ├── models/          # bounding_box.py, symbol.py, note.py, lyric.py, score.py

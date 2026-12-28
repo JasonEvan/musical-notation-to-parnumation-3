@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 1–10A sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Analisis font 8A berjalan mandiri dengan `.venv`. Tahap 8B–10A memakai kernel yang sama. Tahap 10A menganalisis presentasi acuan secara terpisah tanpa mengubah keluaran 9A–9B.
+**Tahap 1–10B sudah tersedia di notebook.** Tahap 7C menggabungkan relasi not–lirik dan simbol musik dalam `notation.json`. Tahap 8A–10B memakai `.venv`. Tahap 10A menganalisis presentasi acuan; 10B memakai profil yang dihasilkan tanpa mengubah keluaran 8C–9B.
 
 Jalankan **Run All** berurutan dengan kernel `.venv` untuk tahap 1–4, **Python (notation OCR)** untuk 5A dan 5B, `.venv` untuk 6 dan 7A, **Python (notation OCR)** untuk 7B, lalu `.venv` untuk 7C. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -48,8 +48,8 @@ flowchart TD
     L8 --> V9
     V8 --> V9
     Ref[Slide 2 acuan dan PDF PowerPoint] --> T10[10A. Profil template]
-    T10 -.-> L10[10B. Tata letak sesuai template]
-    L8 -.-> L10
+    T10 --> L10[10B. Tata letak sesuai template]
+    I --> L10
     L10 -.-> E10[10C. Ekspor bertema]
     E10 -.-> V10[10D. Validasi terhadap acuan]
 ```
@@ -79,6 +79,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 9A | Penempatan absolut DrawingML dan audit round-trip | Apakah teks, font dan koordinat tetap utuh setelah PPTX disimpan? |
 | 9B | Transformasi matriks PDF, perbandingan mask toleran dan proyeksi garis | Apakah PowerPoint mempertahankan font, posisi, pemenggalan dan tinta 8C? |
 | 10A | Pewarisan DrawingML dan pengukuran baseline PDF | Gaya mana yang berasal dari slide, layout, master dan tema? Bagaimana posisi aktualnya? |
+| 10B | Penataan ulang lintas baris, optimasi jalur DAG dan mask tinta | Apakah pasangan muat pada baseline acuan tanpa memutus kelompok musik? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1038,4 +1039,38 @@ Jarak not–lirik 58,08 pt. Langkah antarbaris not 167,04 dan 168,00 pt; jangan 
 
 **Batas.** Ditujukan untuk satu placeholder body berisi pasangan horizontal dengan gaya seragam, warna solid tanpa transformasi, tanpa field atau pemisah baris manual. Bukan pengurai seluruh jenis template PowerPoint. Tiga pasangan dan karakter terakhir `(` adalah observasi slide ini, bukan aturan universal. Profil tidak mengubah encoder maupun slide yang sudah dihasilkan.
 
-**Berikutnya:** 10B memakai profil untuk tata letak, 10C menerapkannya pada ekspor PPTX, lalu 10D membandingkan render dengan acuan.
+## Step 10B — Tata letak Mazmur
+
+[Notebook](notebooks/10b_template_layout.ipynb) · [Modul](src/notation_detection/template_layout.py) · [Algoritma bersama 8C](src/notation_detection/layout.py)
+
+```mermaid
+flowchart TD
+    A[7C. Relasi dan grup] --> S[Urutkan event lintas baris sumber]
+    B[8B. Slot kompak] --> S
+    C[8A. Lebar glyph] --> G[Hitung slot dan jangkar lirik]
+    S --> G
+    T[10A. Profil Mazmur] --> G
+    G --> E[Enkode ulang beam dan kurva]
+    E --> D[Pilih pemenggalan aman dengan DAG]
+    T --> P[Pasangkan baseline per halaman]
+    D --> P
+    P --> V[Audit identitas, posisi dan tinta]
+    V --> L[Layout JSON dan metrik]
+    V --> R[Pratinjau PNG]
+```
+
+| Metode | Implementasi dan parameter |
+|---|---|
+| Penataan ulang lintas baris | `_sections`, `_line_parts`, `_reflow`: gabungkan baris dalam satu sampel sampai garis akhir atau jumlah bait berubah. Geser indeks event ke koordinat gabungan. Pertahankan `source_line` karena ID dimulai ulang per baris. |
+| Kendala jarak horizontal | `layout_template` membaca jumlah spasi minimum yang teramati di profil (Mazmur: satu). `_spacing` menambah slot utuh berdasarkan lebar Arial, tanda baca dan jarak antarsuku kata. Slot penyangga beam tunggal dihitung sekali. `_anchor` memindahkan posisi relatif suku kata dalam rentang not ke posisi baru. |
+| Enkode ulang | `encode_line` mengisi ulang prefiks beam, kurva dan triol tiap baris sumber. Buang spasi pemisah di akhir fragmen, pertahankan slot penyangga. Pemetaan akhir `+` ke `(` hanya untuk profil dengan tanda tersebut. |
+| Pemrograman dinamis pada DAG | `_breaks` melindungi titik durasi, beam, kurva, triol, garis birama dan rentang suku kata. `_wrap` meminimalkan berurutan jumlah baris, potongan setelah tanda hubung, potongan bukan sesudah birama, lalu jumlah kuadrat sisa lebar. Batas kanan adalah minimum tepi dalam frame dan lebar slide dikurangi cadangan kotak 9A sebesar 16 pt. Grup terlalu lebar menghasilkan galat, bukan pengecilan font. |
+| Penempatan dari kiri | `_wrap` menggeser suku kata yang melewati batas kiri atau bertabrakan ke kanan. `_place_words` menempatkan tanda hubung di sela suku kata. `anchor_shift_pt` menyimpan pergeseran dari jangkar awal. Mode lama 8C tetap terpusat. |
+| Paginasi | `layout_template` mengisi `rows` profil sesuai urutan, maksimal tiga pasangan per slide Mazmur. Bait tambahan memperoleh pasangan sendiri dengan not diulang. Halaman berikutnya kembali ke baseline pertama. Halaman terakhir tidak dipusatkan ulang. |
+| Audit geometris dan raster | `audit` mencocokkan urutan event, grup, token, ID digit, posisi dan jangkar. `preview` merender FreeType pada 144 dpi, lalu mencari irisan mask antarlapisan dengan minimum per piksel. Irisan ditandai `ink_overlap_px` dan `needs_review`. Ini bukan pemeriksaan antarglyph dalam satu lapisan. |
+
+**Keluaran.** `data/output/templates/mazmur/<sampel>/layout.json` berisi `background`, `styles` dan `slides[].rows[]`. Gunakan pasangan `(source_line, id)` pada `slots` dan `lyrics[].runs`, serta `verse` untuk membedakan bait. `source_lines` menyimpan urutan baris sumber yang terlihat. Peringatan encoder berlaku per baris asal. Pratinjau `slide_NN.png` berada di `data/debug/templates/mazmur/layout/<sampel>/`. `metrics.json` di direktori induknya menghitung `shifted` per suku kata dan `overlaps` per baris yang perlu ditinjau.
+
+**Hasil sembilan sampel.** Dari 17 baris sumber diperoleh 30 pasangan pada 13 slide. Audit mempertahankan 323 event, 316 token, 185 suku kata dan 209 relasi not–lirik. Sebanyak 42 suku kata bergeser dari jangkar awal untuk memenuhi batas kiri dan jarak minimum. Tidak ditemukan irisan tinta antarlapisan pada pratinjau. Status review OCR dan encoding tetap berlaku.
+
+**Batas.** Profil rata kiri atas dengan X bersama, font reguler sesuai metrik 8A. Batas baris dan jumlah spasi mengikuti isi hasil deteksi, bukan salinan harfiah slide 2. Pratinjau ini belum mengukur hasil PowerPoint. Tahap 10C mengekspor layout bertema; 10D memvalidasi render.

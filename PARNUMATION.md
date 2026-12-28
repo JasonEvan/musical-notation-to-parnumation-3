@@ -60,6 +60,10 @@ Gunakan `slides[].rows[].code` dari `layout.json` untuk tiap fragmen. Kode ini s
 
 Kode acuan memakai `J` dan `j`, serta `(` sebagai karakter akhir. Pada Parnumation 3, tinggi batas glyph `(` sekitar 101,27 pt, sedangkan `+` sekitar 47,02 pt. Keduanya menggeser satu slot tetapi kebutuhan ruang vertikal berbeda. `observed.last_notation_character` tidak otomatis mengganti seluruh garis akhir 8B. Periksa benturan dengan lirik saat menerapkan profil. [Metode ekstraksi](FLOW.md#step-10a--ekstraksi-gaya-template).
 
+## Spasi Mazmur 10B
+
+[Layout 10B](FLOW.md#step-10b--tata-letak-mazmur) memakai minimal satu slot kosong antarevent berdasarkan profil. Contoh: `j56` menjadi `j5j 6`, bukan `j5 6` karena beam harus melewati spasi. Bila lirik membutuhkan lebih banyak ruang, `encode_line` memperpanjang beam dan kurva sebelum baris dipotong. Spasi bukan tambahan ketukan. Hanya layout Mazmur memakai `(` sebagai pengganti `+` pada garis akhir; kode kompak 8B tidak berubah.
+
 ## Validasi PowerPoint 9B
 
 [Audit 9B](FLOW.md#step-9b--validasi-visual-powerpoint) memeriksa nama PostScript `Parnumation3` dan `ArialMT` dalam PDF keluaran PowerPoint, bukan sekadar nama font yang diminta dalam PPTX. Jika muncul `font`, periksa instalasi font pada perangkat ekspor. Untuk `stroke_gap`, bandingkan PNG native dengan PNG 8C dan lokasi simbol pada laporan 8D. Gunakan PPTX asli untuk mengedit kode: ekstraksi PDF tidak mempertahankan seluruh spasi.

@@ -95,9 +95,9 @@ def _breaks(line, events, positions, verses):
     return [0, *(i for i in range(1, n) if i not in blocked), n], bars
 
 
-def _wrap(line, cuts, bars, verses, starts, minimum, slot, available):
+def _wrap(line, cuts, bars, verses, starts, minimum, slot, available, *, left_gap=None):
     """DAG shortest path: row count, non-bar breaks, then squared slack."""
-    best = {0: (0, 0, 0)}
+    best = {0: (0, 0, 0, 0)}
     previous = {}
     for j, end in enumerate(cuts[1:], 1):
         for start in reversed(cuts[:j]):
@@ -110,6 +110,15 @@ def _wrap(line, cuts, bars, verses, starts, minimum, slot, available):
             rows = []
             for verse in verses:
                 words = [w for w in verse if start <= w['first'] < end]
+                if left_gap is not None:
+                    # A template fixes the note origin. Only shift lyric segments
+                    # that would cross the left margin or the previous segment.
+                    edge = starts[start] * slot
+                    for i, word in enumerate(words):
+                        center = max(word['center'], edge + word['width']/2)
+                        if center != word['center']:
+                            words[i] = dict(word, center=center)
+                        edge = center + word['width']/2 + _tail(word) + left_gap
                 rows.append(words)
                 if words:
                     lo = min(lo, words[0]['center'] - starts[start]*slot - words[0]['width']/2)
@@ -118,11 +127,15 @@ def _wrap(line, cuts, bars, verses, starts, minimum, slot, available):
             slack = available - (hi - lo)
             if slack < 0:
                 continue
-            count, penalty, ragged = best[start]
-            score = (count + 1, penalty + int(start != 0 and start not in bars), ragged + slack**2)
+            count, split, penalty, ragged = best[start]
+            hyphenated = left_gap is not None and end != cuts[-1] and any(
+                words and words[-1]['tail'] and words[-1]['tail'][-1]['type'] == 'hyphen'
+                for words in rows)
+            score = (count + 1, split + int(hyphenated),
+                     penalty + int(start != 0 and start not in bars), ragged + slack**2)
             if end not in best or score < best[end]:
                 best[end] = score
-                previous[end] = (start, slack/2 - lo, rows)
+                previous[end] = (start, slack/2 - lo if left_gap is None else 0, rows)
     end = cuts[-1]
     if end not in best:
         raise ValueError(f"Line {line['line_id']}: indivisible group exceeds {available} pt at 48 pt")
@@ -151,7 +164,7 @@ def _place_words(words, origin):
     return runs
 
 
-def _layout_line(line, compact, slot, widths, available):
+def _line_parts(line, compact, widths):
     events, minimum = [], []
     for s in compact['slots']:
         if s['id'] is None:
@@ -163,12 +176,17 @@ def _layout_line(line, compact, slot, widths, available):
         raise ValueError(f"Line {line['line_id']}: no notation slots")
     positions = {s['id']: i for i, s in enumerate(events)}
     verses = [_verse(r, positions, events, widths) for r in line['lyrics']]
+    cuts, bars = _breaks(line, events, positions, verses)
+    return events, minimum, verses, cuts, bars
+
+
+def _layout_line(line, compact, slot, widths, available):
+    events, minimum, verses, cuts, bars = _line_parts(line, compact, widths)
     steps = _spacing(verses, minimum, slot, widths[' '], events)
     starts = list(accumulate(steps, initial=0))
     for verse in verses:
         for word in verse:
             word['center'] = _anchor(word, starts, slot)
-    cuts, bars = _breaks(line, events, positions, verses)
     gaps = {e['id']: step-1 for e, step in zip(events, steps) if step > 1}
     encoded = encode_line(line, gaps)
     for start, end, offset, rows in _wrap(line, cuts, bars, verses, starts, minimum, slot, available):
