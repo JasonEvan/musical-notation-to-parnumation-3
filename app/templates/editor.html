@@ -6,7 +6,7 @@
   <title>Editor partitur — Notara</title>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/editor.css">
-  <script defer src="/static/editor.js"></script>
+  <script type="module" src="/static/editor.js"></script>
 </head>
 <body data-job-id="{{ job_id }}">
 <header><div class="wrap bar">
@@ -18,7 +18,7 @@
     <div><h1>Editor partitur</h1><p id="image-name"></p></div>
     <div class="header-actions">
       <span id="save-status" class="status" role="status">Memuat editor…</span>
-      <a id="download" class="outline" hidden>Unduh PPTX ↓</a>
+      <button type="button" id="download" class="outline" hidden>Unduh ↓</button>
       <button id="save" class="primary" disabled>Simpan revisi</button>
     </div>
   </div>
@@ -54,4 +54,5 @@
     </section>
   </fieldset>
 </main>
+{% include 'download.html' %}
 </body></html>

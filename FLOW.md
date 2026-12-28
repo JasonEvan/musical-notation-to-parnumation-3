@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 11D tersedia dari [editor partitur](README.md#editor-partitur-11d).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
+**Tahap 11E tersedia melalui [ekspor dan unduhan](README.md#ekspor-dan-unduhan-11e).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
 
 Jalankan **Run All** berurutan dengan satu kernel Python 3 dari `.venv`, termasuk ketika menjalankan PaddleOCR di 5A, 5B dan 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -62,6 +62,8 @@ flowchart TD
     J11 --> W11[11C. Aplikasi Flask lokal]
     W11 --> S11[11C.1. Pemisahan digit berdempetan di 4 dan 5A]
     S11 --> E11[11D. Editor dan pratinjau slide]
+    S11 --> X11[11E. Unduh hasil atau gabungkan PPTX]
+    E11 -->|Simpan revisi| X11
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -98,6 +100,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 11C | Flask, validasi Pillow, antrean satu worker dan polling HTTP | Apakah unggahan sah, bagaimana progresnya, dan hasil mana yang bisa diunduh? |
 | 11C.1 | OCR-guided segmentation, vertical projection profile dan pengenalan ulang digit | Apakah satu komponen benar-benar memuat beberapa not? |
 | 11D | Overlay koordinat asli, koreksi terstruktur, render Pillow dan revisi berversi | Bisakah not, simbol dan lirik dikoreksi tanpa OCR ulang atau kehilangan sumber? |
+| 11E | Pemilihan revisi, komposisi layout berurutan dan audit PPTX | Apakah hasil yang diunduh mempertahankan koreksi, urutan slide dan kalibrasi 10E? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1355,3 +1358,32 @@ flowchart TD
 5. **Revisi dan konkurensi.** `POST /api/jobs/<id>/editor` memvalidasi ulang data dan membuat hasil di folder sementara. Setelah audit PPTX, periksa ulang nomor revisi dalam bagian terkunci sebelum menerbitkan `revisions/<nomor>/` dan mengganti `status.json` secara atomik. Dua tab yang berangkat dari versi sama tidak bisa saling menimpa. Versi usang ditolak dengan 409; koreksi tidak valid dengan 422. Unduhan memakai `status.output`. Berkas OCR dan ekspor awal tidak diubah.
 
 **Batas.** Editor tidak memisahkan atau menggabungkan digit, tidak mengubah jumlah suku kata, dan tidak menafsirkan ulang kurva atau triplet. Penanda tinjauan dari sumber bukan skor baru untuk teks yang diketik manual.
+
+## Step 11E — Ekspor dan unduhan
+
+**Masukan:** pekerjaan selesai dari 11B/11C atau revisi tersimpan dari 11D. **Keluaran:** berkas per gambar atau satu presentasi Mazmur yang dapat diedit.
+
+```mermaid
+flowchart TD
+    A[Hasil selesai] --> B{Jenis unduhan}
+    B -->|Per gambar| C[Pilih format]
+    C --> D[Baca berkas revisi aktif]
+    D --> E[PPTX, TXT atau JSON]
+    B -->|Gabungan| F[Pilih dan urutkan 2–10 gambar]
+    F --> G[Baca layout aktif tiap pekerjaan]
+    G --> H{Profil Mazmur dan kalibrasi cocok?}
+    H -->|Tidak| I[Tolak ekspor]
+    H -->|Ya| J[Susun seluruh halaman dengan eksportir 10E]
+    J --> K{Audit PPTX berhasil?}
+    K -->|Tidak| I
+    K -->|Ya| L[Unduh Mazmur-gabungan.pptx]
+```
+
+### Metode dan kontrak
+
+1. **Resolusi revisi.** [Rute unduhan](app/routes.py) membaca `status.json` sekali per pekerjaan. `output` menunjuk ke PPTX awal atau hasil revisi terakhir. Semua berkas terkait diambil dari direktori yang sama, kecuali partitur awal di `interpreted/<nama>/notation.json`. Pratinjau yang belum disimpan tidak ikut diekspor. Status selain `completed` ditolak (409), ID atau berkas yang tidak ditemukan menghasilkan 404.
+2. **Unduhan langsung.** `GET /api/jobs/<id>/pptx` mengirim PPTX hasil audit sebelumnya. Akhiran `/txt` mengirim `parnumation.txt` (kode 8B tanpa spasi tata letak 10B), `/json` mengirim `parnumation.json` (kode, slot dan lirik), dan `/score` mengirim `notation.json` (struktur partitur dan koordinat). Nama unduhan mengikuti nama dasar gambar.
+3. **Komposisi berurutan.** `POST /api/exports/pptx` menerima `ids` berupa daftar 2–10 ID berbeda, bukan nama berkas. Urutan awal mengikuti urutan centang, lalu tombol panah mengubah urutan saat ekspor. Nama berkas boleh sama. Pilihan tidak valid ditolak (400). Setiap `layout.json` menyumbang semua halamannya tanpa mengubah pemenggalan, menyatukan dua gambar pada satu slide, atau mengulang OCR.
+4. **Kalibrasi dan audit.** [Pipeline](src/notation_detection/pipeline.py) memeriksa profil 960 × 540 pt, latar hitam, gaya emas 48 pt, versi font dan lebar slot terhadap profil Mazmur dan kalibrasi 10E. Eksportir membangun ulang kotak teks beserta tracking dan kompensasi sambungan, bukan menempelkan PNG. Audit membaca kembali PPTX di memori untuk membandingkan halaman, teks, posisi, font, warna dan run dengan layout berurutan. Ketidakcocokan profil atau kegagalan pemeriksaan audit menolak unduhan (422).
+
+**Batas dan evaluasi.** Gabungan hanya untuk PPTX, tanpa pekerjaan baru atau font tertanam. Uji dengan gambar multihalaman dan gambar yang sudah dikoreksi dalam dua urutan; bandingkan isi slide dengan PPTX masing-masing. Pastikan teks dan JSON mengikuti revisi, dan pilihan duplikat atau kalibrasi berbeda tidak menghasilkan presentasi.

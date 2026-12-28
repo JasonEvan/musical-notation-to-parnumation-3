@@ -1,3 +1,4 @@
+from io import BytesIO
 from pathlib import Path
 import re
 
@@ -104,11 +105,62 @@ def history():
     return {'jobs': jobs}, 200, {'Cache-Control': 'no-store'}
 
 
-@web.get('/api/jobs/<job_id>/pptx')
-def download(job_id):
+def score_path(folder, job):
+    if job.get('revision'):
+        return (folder / job['output']).with_name('notation.json')
+    return folder / 'interpreted' / Path(job['image']).stem / 'notation.json'
+
+
+def _completed(job_id):
     path = status_file(job_id)
     job = load(path)
     if job['state'] != 'completed':
         abort(409)
-    return send_file(path.parent / job['output'], as_attachment=True,
-                     download_name=Path(job['image']).stem + '.pptx')
+    # Resolve the revision once. An editor save may publish another one during export.
+    return path.parent, job
+
+
+@web.get('/api/jobs/<job_id>/<any(pptx,txt,json,score):kind>')
+def download(job_id, kind):
+    folder, job = _completed(job_id)
+    stem = Path(job['image']).stem
+    deck = folder / job['output']
+    if kind == 'score':
+        path, name = score_path(folder, job), f'{stem}.notation.json'
+    elif kind == 'pptx':
+        path, name = deck, f'{stem}.pptx'
+    else:
+        path = deck.with_name(f'parnumation.{kind}')
+        name = f'{stem}.parnumation.{kind}'
+    if not path.is_file():
+        abort(404)
+    return send_file(path, as_attachment=True, download_name=name, max_age=0)
+
+
+@web.post('/api/exports/pptx')
+def combine_pptx():
+    data = request.get_json(silent=True)
+    ids = data.get('ids') if isinstance(data, dict) else None
+    if (not isinstance(ids, list) or not 2 <= len(ids) <= 10
+            or not all(isinstance(key, str) for key in ids) or len(set(ids)) != len(ids)):
+        return {'error': 'Pilih 2–10 pekerjaan berbeda untuk digabungkan.'}, 400
+
+    layouts = []
+    for key in ids:
+        folder, job = _completed(key)
+        if job['template'] != 'mazmur':
+            return {'error': 'Semua pekerjaan harus memakai template Mazmur.'}, 422
+        path = (folder / job['output']).with_name('layout.json')
+        if not path.is_file():
+            return {'error': f"Tata letak {job['image']} tidak ditemukan."}, 404
+        layouts.append(load(path))
+
+    deck = BytesIO()
+    try:
+        current_app.extensions['pipeline'].export_combined(layouts, deck)
+    except ValueError as error:
+        return {'error': str(error)}, 422
+    except AssertionError:
+        return {'error': 'PPTX gabungan tidak lolos audit slide.'}, 422
+    deck.seek(0)
+    return send_file(deck, as_attachment=True, download_name='Mazmur-gabungan.pptx')

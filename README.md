@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 11D. Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar dan [mengoreksi hasil](#editor-partitur-11d). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
+**Status:** tahap 11E. Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar, [mengoreksi hasil](#editor-partitur-11d) dan [mengunduh atau menggabungkan slide](#ekspor-dan-unduhan-11e). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -202,9 +202,15 @@ Server ini khusus satu pengguna di komputer lokal, tanpa autentikasi. Riwayat me
 1. Dari **Riwayat**, klik **Edit**. Pekerjaan yang gagal setelah partitur terbentuk juga bisa dibuka. Jika gagal sebelum tahap itu, perbaiki masukan dan unggah ulang.
 2. Pilih kotak pada gambar asli atau baris yang ingin dikoreksi. Kotak kuning menandai hasil yang perlu diperiksa, bukan kepastian bahwa OCR salah. Matikan **Deteksi** untuk melihat gambar tanpa kotak.
 3. **Not & tanda:** ganti angka `0–7` dan oktaf `−2` sampai `+2`. Nada istirahat `0` tidak memakai titik oktaf. Tambah atau hapus titik durasi dan garis birama. **Garis ketukan:** pilih awal, akhir dan tingkat beam. **Lirik:** perbaiki teks tiap suku kata atau kosongkan tanda baca dan tanda hubung yang keliru.
-4. Klik **Perbarui** untuk melihat slide Mazmur tanpa menyimpan atau mengulang OCR. Gunakan panah untuk berpindah slide. Pilih **Simpan revisi**, lalu **Unduh PPTX**. Perubahan yang belum disimpan hilang jika halaman ditutup.
+4. Klik **Perbarui** untuk melihat slide Mazmur tanpa menyimpan atau mengulang OCR. Gunakan panah untuk berpindah slide. Pilih **Simpan revisi**, lalu **Unduh**. Perubahan yang belum disimpan hilang jika halaman ditutup.
 
 Setiap penyimpanan menulis partitur, kode, layout, dan PPTX ke `data/jobs/<id>/revisions/<nomor>/`. Unduhan di Riwayat mengikuti revisi terakhir. Gambar dan hasil asli tidak ditimpa. Pratinjau Pillow memakai metrik 10B, bukan render PowerPoint native. Jumlah digit dan suku kata mengikuti deteksi awal. Jika dua digit menyatu pada hasil lama, unggah ulang untuk menjalankan 11C.1. [Metode dan batas 11D](FLOW.md#step-11d--editor-dan-pratinjau-slide).
+
+## Ekspor dan unduhan (11E)
+
+Klik **Unduh** di hasil konversi, Riwayat, atau editor. Pilih **Slide PowerPoint** untuk PPTX Mazmur, **Teks Parnumation** untuk kode not ringkas per baris, **Kode Parnumation** untuk JSON berisi kode dan relasi lirik, atau **Partitur terstruktur** untuk JSON berisi simbol dan koordinat. Simpan koreksi di editor terlebih dahulu.
+
+Untuk satu presentasi dari beberapa gambar, buka **Riwayat**, centang 2–10 hasil selesai sesuai urutan yang diinginkan, lalu klik **Gabungkan PPTX**. Gunakan ↑ dan ↓ untuk mengubah urutan gambar, lalu klik **Unduh PPTX gabungan**. Setiap gambar menyertakan seluruh slide-nya. `Mazmur-gabungan.pptx` masuk ke lokasi unduhan browser, bukan folder pekerjaan. Pasang Arial dan Parnumation 3 di komputer presentasi. [Metode dan batas 11E](FLOW.md#step-11e--ekspor-dan-unduhan).
 
 ## Konversi dari terminal (11B)
 
@@ -367,6 +373,8 @@ flowchart TD
     J11 --> W11[11C. Aplikasi Flask lokal]
     W11 --> S11[11C.1. Pemisahan digit berdempetan di 4 dan 5A]
     S11 --> E11[11D. Editor dan pratinjau slide]
+    S11 --> X11[11E. Unduh hasil atau gabungkan PPTX]
+    E11 -->|Simpan revisi| X11
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -512,4 +520,4 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 8. **Parnumation.** Ukur kedua font (8A), susun kode (8B), tata letak (8C), lalu bandingkan dengan gambar sumber (8D).
 9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).
 10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), validasi render (10D), lalu koreksi tipografi dan ukur ulang (10E).
-11. **Aplikasi.** Jalankan satu gambar tanpa notebook (11A), otomatisasi pekerjaan (11B), unggah dari Flask (11C), pisahkan digit berdempetan (11C.1) dan koreksi partitur melalui pratinjau (11D).
+11. **Aplikasi.** Jalankan satu gambar tanpa notebook (11A), otomatisasi pekerjaan (11B), unggah dari Flask (11C), pisahkan digit berdempetan (11C.1), koreksi partitur melalui pratinjau (11D), lalu unduh hasil atau gabungkan presentasi (11E).

@@ -13,7 +13,7 @@ from notation_detection.editing import apply_edits, editor_lines
 from notation_detection.jobs import publish_status
 from notation_detection.preview import SlidePreview
 from notation_detection.storage import load, save
-from .routes import status_file
+from .routes import score_path, status_file
 
 editor = Blueprint('editor', __name__)
 _publication = Lock()
@@ -25,10 +25,7 @@ def _score(job_id):
     folder = path.parent
     if job['state'] not in ('completed', 'failed'):
         abort(409)
-    if job.get('revision'):
-        score = (folder / job['output']).with_name('notation.json')
-    else:
-        score = folder / 'interpreted' / Path(job['image']).stem / 'notation.json'
+    score = score_path(folder, job)
     if not score.is_file():
         abort(404)
     return folder, job, score

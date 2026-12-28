@@ -18,6 +18,11 @@ from .storage import load, save
 from .template_layout import layout_template
 
 
+def _write_deck(layouts, metrics, destination):
+    export_pptx(layouts, metrics, destination)
+    audit_pptx(destination, layouts, metrics)
+
+
 @dataclass
 class ConversionResult:
     """A score and the resources needed to lay it out after the workspace closes."""
@@ -58,11 +63,9 @@ class ConversionResult:
         return self._export(self.layout(), destination)
 
     def _export(self, layout, destination):
-        layouts = [layout]
         path = Path(destination)
         path.parent.mkdir(parents=True, exist_ok=True)
-        export_pptx(layouts, self._metrics, path)
-        audit_pptx(path, layouts, self._metrics)
+        _write_deck([layout], self._metrics, path)
         return path
 
 
@@ -92,6 +95,19 @@ class NotationPipeline:
                 or calibration['slot_pt'] != font['glyphs']['5']['advance_pt']):
             raise ValueError(f'Kalibrasi {name} tidak sesuai dengan font. Jalankan ulang 10E.')
         return profile, calibration['native_slot_pt']
+
+    def export_combined(self, layouts, destination, template='mazmur'):
+        """Keep each score's page breaks and calibrated runs, in caller-supplied order."""
+        profile, native = self._template(template)
+        slide = profile['slide']
+        slot = self.metrics['fonts']['notation']['glyphs']['5']['advance_pt']
+        for layout in layouts:
+            if (layout.get('native_slot_pt') != native or layout.get('slot_pt') != slot
+                    or layout.get('styles') != profile['styles']
+                    or layout.get('background') != slide['background']
+                    or layout.get('width') != slide['width_pt'] or layout.get('height') != slide['height_pt']):
+                raise ValueError(f"Profil atau kalibrasi {layout['image']} berbeda. Ekspor ulang gambar ini.")
+        _write_deck(layouts, self.metrics, destination)
 
     def from_notation(self, notation, template='mazmur'):
         """Resume at Step 8B with the original coordinates, without loading OCR."""

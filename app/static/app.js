@@ -1,3 +1,6 @@
+import { showDownloads } from './download.js';
+import { addSelection, updateSelection } from './combine.js';
+
 const $ = (selector) => document.querySelector(selector);
 const form = $('#converter');
 const stages = {
@@ -70,8 +73,8 @@ function add(files) {
   selection();
 }
 
-$('#guide').onclick = () => $('dialog').showModal();
-$('#dismiss').onclick = () => $('dialog').close();
+$('#guide').onclick = () => $('#help').showModal();
+$('#dismiss').onclick = () => $('#help').close();
 $('#browse').onclick = () => $('#files').click();
 $('#files').onchange = (event) => {
   add(event.target.files);
@@ -116,11 +119,13 @@ function renderJob(job) {
   } else if (job.state === 'completed') {
     label.textContent = job.needs_review ? 'Perlu ditinjau' : 'Selesai';
     row.classList.toggle('review', job.needs_review);
-    const link = document.createElement('a');
-    link.href = `/api/jobs/${job.id}/pptx`;
-    link.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#down"/></svg>Unduh';
-    link.setAttribute('aria-label', `Unduh PPTX ${job.image}`);
-    row.querySelector('.action').append(link);
+    if (location.hash === '#riwayat') addSelection(row, job);
+    const download = document.createElement('button');
+    download.className = 'outline';
+    download.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#down"/></svg>Unduh';
+    download.setAttribute('aria-label', `Unduh ${job.image}`);
+    download.onclick = () => showDownloads(job.id, job.image);
+    row.querySelector('.action').append(download);
   } else if (job.state === 'failed') {
     label.textContent = 'Gagal';
     const issue = row.querySelector('.issue');
@@ -144,6 +149,7 @@ function render() {
   const sorted = [...jobs.values()].sort((a, b) => b.started_at.localeCompare(a.started_at));
   const visible = history ? sorted : sorted.filter((job, i) => i < 3 || active(job));
   $('#jobs').replaceChildren(...visible.map(renderJob));
+  updateSelection();
   if (!visible.length)
     $('#jobs').innerHTML = '<p class="empty">Belum ada konversi. Hasil akan muncul di sini.</p>';
 }

@@ -418,7 +418,8 @@ progress {
   gap: 8px;
   justify-content: flex-end;
 }
-.action a {
+.action a,
+.action button {
   font-size: 13px;
   color: var(--green);
   font-weight: 600;
@@ -473,6 +474,146 @@ dialog {
 }
 dialog::backdrop {
   background: #0e282866;
+}
+.close-dialog {
+  color: var(--muted);
+  width: 32px;
+  height: 32px;
+  font-size: 24px;
+  font-weight: 400;
+}
+#formats .export-source,
+#summary,
+.export-hint {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#formats .export-source {
+  margin: 4px 0 18px;
+}
+#formats a {
+  display: grid;
+  grid-template-columns: 54px 1fr auto;
+  gap: 14px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  font-weight: 600;
+}
+#formats a + a {
+  margin-top: 10px;
+}
+#formats a:hover,
+#order button:enabled:hover {
+  border-color: var(--green);
+  background: var(--mint);
+}
+#formats a small {
+  font-weight: 400;
+}
+#formats a .icon {
+  color: var(--green);
+}
+.format-tag {
+  color: var(--green);
+  background: #e3f7ee;
+  font-size: 12px;
+  text-align: center;
+  padding: 10px 0;
+  border-radius: 8px;
+}
+#formats a[data-kind='pptx'] .format-tag {
+  color: #ab431d;
+  background: #fff0e8;
+}
+#formats a[data-kind='txt'] .format-tag {
+  color: #315f94;
+  background: #eaf3ff;
+}
+#batch {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 14px;
+}
+#count {
+  margin-right: auto;
+}
+#clear {
+  color: var(--green);
+}
+#arrange {
+  margin: 0;
+  padding: 10px 16px;
+  width: auto;
+  font-size: 14px;
+}
+#arrange:disabled,
+#order button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+#jobs {
+  overflow: hidden;
+}
+#jobs input[type='checkbox'] {
+  width: 19px;
+  height: 19px;
+  margin: 0 12px;
+  accent-color: var(--green);
+  cursor: pointer;
+}
+#jobs .picked {
+  background: var(--mint);
+}
+#order {
+  padding: 0;
+  margin: 18px 0;
+  counter-reset: page;
+  max-height: 44vh;
+  overflow: auto;
+}
+#order li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+  margin: 0;
+}
+#order li::before {
+  counter-increment: page;
+  content: counter(page);
+  background: var(--mint);
+  color: var(--green);
+  font-weight: 600;
+  width: 30px;
+  border-radius: 50%;
+  line-height: 30px;
+  text-align: center;
+}
+#order li div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+#order small {
+  font-weight: 400;
+}
+#order button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  font-size: 20px;
+}
+#export-error {
+  color: #a23333;
 }
 ol {
   padding-left: 20px;
@@ -602,8 +743,24 @@ li {
   .info {
     grid-column: 2/-1;
   }
-  .action a {
+  .action a,
+  .action button {
     padding: 7px 9px;
+  }
+  #jobs input[type='checkbox'] {
+    margin: 0 6px;
+  }
+  #arrange {
+    width: 100%;
+  }
+  #formats,
+  #combine {
+    padding: 18px;
+  }
+  #formats a {
+    gap: 10px;
+    padding: 10px;
+    grid-template-columns: 46px 1fr auto;
   }
   .file-icon {
     width: 32px;

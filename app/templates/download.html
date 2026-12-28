@@ -1,0 +1,19 @@
+<dialog id="formats" aria-labelledby="formats-title">
+  <div class="row">
+    <h2 id="formats-title">Unduh hasil</h2>
+    <button type="button" aria-label="Tutup pilihan format" class="close-dialog">×</button>
+  </div>
+  <p class="export-source"></p>
+  {% for kind, ext, title, description in [
+    ('pptx', 'PPTX', 'Slide PowerPoint', 'Template Mazmur dengan teks yang bisa diedit'),
+    ('txt', 'TXT', 'Teks Parnumation', 'Kode not ringkas per baris tanpa lirik'),
+    ('json', 'JSON', 'Kode Parnumation', 'Kode, slot karakter, dan hubungan dengan lirik'),
+    ('score', 'JSON', 'Partitur terstruktur', 'Not, simbol, lirik, dan koordinat gambar')
+  ] %}
+    <a data-kind="{{ kind }}" download>
+      <span class="format-tag">{{ ext }}</span>
+      <span>{{ title }}<small>{{ description }}</small></span>
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+    </a>
+  {% endfor %}
+</dialog>

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Notara — Konverter not angka</title>
   <link rel="stylesheet" href="/static/style.css">
-  <script defer src="/static/app.js"></script>
+  <script type="module" src="/static/app.js"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -52,6 +52,11 @@
     <p id="error" role="alert" hidden></p>
   </form>
   <section id="recent"><div class="row"><h2 id="list-title">Konversi terbaru</h2><a href="#riwayat" id="more">Lihat semua {{ icon('arrow') }}</a></div>
+    <div id="batch" hidden>
+      <span id="count" aria-live="polite"></span>
+      <button id="clear" hidden>Batalkan pilihan</button>
+      <button id="arrange" class="primary" disabled>{{ icon('file') }}Gabungkan PPTX</button>
+    </div>
     <p id="network" role="alert" hidden></p><div class="card" id="jobs"></div>
   </section>
 </main>
@@ -60,11 +65,24 @@
   <div class="progress"><span></span><progress max="100"></progress></div><div class="action"></div>
   <p class="issue" hidden></p>
 </article></template>
-<dialog><div class="row"><h2>Panduan konversi</h2><button id="dismiss" aria-label="Tutup">{{ icon('close') }}</button></div>
+<dialog id="help"><div class="row"><h2>Panduan konversi</h2><button id="dismiss" aria-label="Tutup">{{ icon('close') }}</button></div>
   <ol><li>Pilih hingga 10 gambar PNG atau JPG. Gunakan gambar lurus, dengan not dan lirik yang jelas. Batas total 50 MB, maksimal 12 megapiksel per gambar.</li>
   <li>Mode otomatis memakai potongan sampel yang dikenal. Gambar lain tetap utuh. Jika ada tinta bocor di atas, pilih Manual dan isi jumlah piksel yang akan dipotong dari setiap gambar.</li>
   <li>Klik Konversi ke PPTX. Gambar diproses bergantian. Biarkan server lokal berjalan, lalu unduh tiap hasil dari Riwayat.</li>
   <li>Buka Edit untuk memeriksa not dan lirik. Bandingkan pratinjau dengan gambar asli, lalu simpan revisi sebelum mengunduh hasil terbaru.</li>
+  <li>Klik Unduh untuk memilih PPTX, TXT atau JSON. Untuk menggabungkan beberapa hasil, centang gambar di Riwayat lalu pilih Gabungkan PPTX dan atur urutannya.</li>
   <li>Pasang Parnumation 3 dan Arial agar slide tampil sesuai contoh. Periksa not dan lirik jika hasil ditandai untuk ditinjau.</li></ol>
+</dialog>
+{% include 'download.html' %}
+<dialog id="combine" aria-labelledby="combine-title">
+  <div class="row">
+    <h2 id="combine-title">Urutan presentasi</h2>
+    <button type="button" aria-label="Tutup pengaturan urutan" class="close-dialog">×</button>
+  </div>
+  <p id="summary"></p>
+  <ol id="order"></ol>
+  <p class="export-hint">Semua slide tiap gambar disertakan dari revisi terakhir yang tersimpan.</p>
+  <p id="export-error" role="alert"></p>
+  <button id="export-pptx" class="primary">Unduh PPTX gabungan</button>
 </dialog>
 </body></html>

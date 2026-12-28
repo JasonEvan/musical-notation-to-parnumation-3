@@ -43,7 +43,7 @@ header .wrap {
 .editor-wrap button:disabled {
   cursor: default;
 }
-.editor-wrap .header-actions a {
+.editor-wrap #download {
   font-size: 14px;
   font-weight: 600;
   color: var(--green);

@@ -1,3 +1,5 @@
+import { showDownloads } from './download.js';
+
 (() => {
   const $ = (id) => document.getElementById(id);
   const base = `/api/jobs/${encodeURIComponent(document.body.dataset.jobId)}`;
@@ -123,7 +125,6 @@
       $('review-state').classList.toggle('stale', result.needs_review);
       if (save) {
         savedVersion = changeVersion;
-        $('download').href = `${base}/pptx`;
         $('download').hidden = false;
         model.lines = result.lines;
         render();
@@ -158,17 +159,15 @@
         target: 'notes',
         title: describe(event),
       }));
-      line.verses
-        .flat()
-        .forEach((token, index) =>
-          boxes.push({
-            box: token.box,
-            review: token.review,
-            target: 'lyrics',
-            index,
-            title: `Lirik ${token.text}`,
-          }),
-        );
+      line.verses.flat().forEach((token, index) =>
+        boxes.push({
+          box: token.box,
+          review: token.review,
+          target: 'lyrics',
+          index,
+          title: `Lirik ${token.text}`,
+        }),
+      );
       line.beams.forEach((beam, index) =>
         boxes.push({ box: beam.box, target: 'beams', index, title: `Garis ketukan ${index + 1}` }),
       );
@@ -518,7 +517,7 @@
       model = await request('/editor');
       $('image-name').textContent = model.image || '';
       $('source-image').src = `${base}/source`;
-      $('download').href = `${base}/pptx`;
+      $('download').onclick = () => showDownloads(document.body.dataset.jobId, model.image);
       $('download').hidden = !model.downloadable;
       render();
       updateStatus();
