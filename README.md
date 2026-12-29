@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 12D — [batas layanan publik](#batas-layanan-publik-12d). Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar, [mengoreksi hasil](#editor-partitur-11d) dan [mengunduh atau menggabungkan slide](#ekspor-dan-unduhan-11e). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
+**Status:** tahap 12E — [Notara di Azure](https://notara.flow-app.my.id/) tersedia tanpa login. Perhatikan [batas layanan publik](#batas-layanan-publik-12d). [Aplikasi web lokal](#aplikasi-web-lokal-11c), [terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -308,6 +308,30 @@ Tanpa akun atau riwayat. Jangan membagikan tautan editor atau unduhan: siapa pun
 
 [Metode, batas proxy dan pengujian 12D](FLOW.md#step-12d--batas-layanan-publik).
 
+## Deployment Azure (12E)
+
+Layanan [Notara](https://notara.flow-app.my.id/) berjalan dari `/srv/notara` di VPS Linux AMD64. Image dibangun di luar VPS sesuai [12B](#docker-dan-gunicorn-12b). Gunakan tag baru di `VERSION` untuk setiap rilis agar versi sebelumnya tetap tersedia. Tetapkan `VPS` ke alias SSH tujuan. Dari akar proyek:
+
+```bash
+set -o pipefail
+docker save "notara:$(cat VERSION)" | gzip -1 | ssh "$VPS" 'docker load'
+```
+
+Siapkan `compose.yaml`, `VERSION`, `.env` privat, folder model ONNX dan font berlisensi sesuai [12C](#docker-compose-dan-traefik-12c). Verifikasi checksum berkas setelah transfer. Jangan menyalin seluruh repositori, cache build, unggahan atau kunci SSH. Sebelum mengganti versi, simpan konfigurasi dan aset rilis lama di lokasi privat. Penggantian container memutus pekerjaan aktif.
+
+Di VPS, setelah berkas rilis siap:
+
+```bash
+cd /srv/notara
+export NOTARA_VERSION="$(cat VERSION)"
+docker compose config --quiet
+docker compose up -d --pull never --wait --wait-timeout 60
+docker compose ps
+curl -fsSI https://notara.flow-app.my.id/
+```
+
+Uji unggah, unduh dan hapus menggunakan gambar nonrahasia. Jika perlu menutup akses, jalankan `TRAEFIK_ENABLE=false docker compose up -d --pull never --wait` di shell yang sama. Untuk rollback, pulihkan `VERSION`, konfigurasi dan aset sebelumnya, lalu ulangi perintah dari `cd /srv/notara`. Jika belum ada rilis sebelumnya, gunakan `docker compose down` untuk menghentikan Notara tanpa menghentikan Traefik. [Metode dan verifikasi 12E](FLOW.md#step-12e--deployment-azure).
+
 ## Konversi dari terminal (11B)
 
 Dari root proyek setelah memasang dependensi dan font seperti pada 11A:
@@ -483,6 +507,7 @@ flowchart TD
     P12 --> G12[12B. Docker dan Gunicorn]
     G12 --> C12[12C. Docker Compose dan Traefik]
     C12 --> D12[12D. Batas layanan publik]
+    D12 --> E12[12E. Deployment Azure]
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -643,4 +668,4 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).
 10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), validasi render (10D), lalu koreksi tipografi dan ukur ulang (10E).
 11. **Aplikasi.** Jalankan satu gambar tanpa notebook (11A), otomatisasi pekerjaan (11B), unggah dari Flask (11C), pisahkan digit berdempetan (11C.1), koreksi partitur melalui pratinjau (11D), unduh hasil atau gabungkan presentasi (11E), uji alur lengkap (11F) dan periksa triol terpotong (11F.1).
-12. **Persiapan produksi.** Pisahkan dependensi dan batasi penggunaan memori inferensi CPU (12A), jalankan Flask dalam container dengan Gunicorn (12B), hubungkan ke Traefik melalui Compose (12C) dan batasi penggunaan layanan publik tanpa login (12D).
+12. **Produksi.** Pisahkan dependensi dan batasi penggunaan memori inferensi CPU (12A), jalankan Flask dalam container dengan Gunicorn (12B), hubungkan ke Traefik melalui Compose (12C), batasi penggunaan layanan publik tanpa login (12D) dan terbitkan di Azure (12E).

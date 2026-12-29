@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 12D: [batas layanan publik](README.md#batas-layanan-publik-12d).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
+**Tahap 12E: [deployment Azure](README.md#deployment-azure-12e).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
 
 Jalankan **Run All** berurutan dengan satu kernel Python 3 dari `.venv`, termasuk ketika menjalankan PaddleOCR di 5A, 5B dan 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -70,6 +70,7 @@ flowchart TD
     P12 --> G12[12B. Docker dan Gunicorn]
     G12 --> C12[12C. Docker Compose dan Traefik]
     C12 --> D12[12D. Batas layanan publik]
+    D12 --> E12[12E. Deployment Azure]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -113,6 +114,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 12B | Build multi-stage, ekspor ONNX, mount hanya-baca, Gunicorn gthread dan pemeriksaan HTTP | Berapa ukuran image dan apakah kode serta slide tetap sesuai? |
 | 12C | Compose, router TLS, validasi Host dan Origin, kepercayaan IP proxy | Apakah unggahan lewat HTTPS diterima tanpa membuka port aplikasi? |
 | 12D | Token bucket, jendela bergulir, reservasi atomik dan kedaluwarsa absolut | Apakah konversi dibatasi tanpa menghalangi pengambilan hasil? |
+| 12E | Transfer SSH, verifikasi artefak, aktivasi bertahap dan uji HTTPS | Dapatkah pengguna mengunduh presentasi valid melalui domain publik? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1597,3 +1599,28 @@ flowchart TD
 3. **Kapasitas atomik.** Periksa jumlah sebelum dekode gambar, lalu periksa dan reservasi lagi di bawah kunci setelah validasi. Batas 16 gambar menunggu/berjalan dan 32 gambar aktif berlaku per proses. Tidak ada penerimaan sebagian. Ketika penuh, HTTP 503 menyarankan mencoba lagi setelah 15 detik, bukan menjamin slot saat itu. Callback pekerjaan melepaskan slot OCR meski konversi gagal. Menghapus batch langsung mencabut akses, tetapi slot OCR baru kembali setelah pekerjaan selesai atau dilewati worker.
 4. **Penyimpanan sementara.** Aktivitas memperpanjang masa akses 30 menit hingga batas keras dua jam. Batasi permintaan JSON editor dan ekspor hingga 1 MiB, status hingga 32 ID, serta simpan hingga 50 revisi per pekerjaan publik. Batas ini bukan kuota byte untuk seluruh disk. Batas antrean, waktu akses dan ukuran JSON juga berlaku di web lokal, bukan CLI.
 5. **Batas perlindungan.** Tidak ada autentikasi atau isolasi berdasarkan akun. Jangan membagikan ID pekerjaan. Satu worker dan satu replika diperlukan; restart menghapus kuota memori sekaligus akses hasil. Pembatas ini mengurangi beban, bukan jaminan terhadap serangan terdistribusi atau gambar ekstrem.
+
+## Step 12E — Deployment Azure
+
+[Operasi dan rollback](README.md#deployment-azure-12e) · [Layanan publik](https://notara.flow-app.my.id/) · [Konfigurasi](compose.yaml)
+
+```mermaid
+flowchart TD
+    A[Periksa DNS, proxy dan kapasitas VPS] --> B[Transfer image dan aset melalui SSH]
+    B --> C[Verifikasi checksum, tag dan akses UID 10001]
+    C --> D[Compose dengan router nonaktif]
+    D --> E{Healthcheck dan konversi internal berhasil?}
+    E -->|Tidak| F[Tahan publikasi atau pulihkan rilis sebelumnya]
+    E -->|Ya| G[Aktifkan router dan tunggu sertifikat]
+    G --> H{HTTPS dan unduhan valid?}
+    H -->|Tidak| F
+    H -->|Ya| I[Hapus pekerjaan uji dan pantau layanan]
+```
+
+### Metode dan batas
+
+1. **Pra-rilis.** Cocokkan alamat DNS dengan VPS dan IP internal Traefik dengan `NOTARA_PROXY_IP`. Periksa ruang disk, RAM tersedia dan jaringan eksternal `proxy`. Hanya satu replika Notara yang menjalankan antrean.
+2. **Transfer.** Alirkan `docker save` terkompresi ke `docker load` melalui SSH. Bandingkan checksum SHA-256 berkas serta digest konfigurasi dan urutan lapisan image. Docker dengan penyimpanan containerd dapat melaporkan digest manifest sebagai ID, berbeda dari digest konfigurasi mesin build.
+3. **Aktivasi.** Pada instalasi awal, jalankan Compose dengan `TRAEFIK_ENABLE=false`. Periksa akses model dan font sebagai pengguna container, kesehatan HTTP dan ekspor CLI. Aktifkan kembali sesuai `.env` setelah uji lolos. Traefik menangani redirect dan sertifikat Let's Encrypt. Tunggu sertifikat domain yang sah sebelum mengirim gambar.
+4. **Uji publik.** Periksa redirect HTTP 308, HTTPS 200 dan formulir browser. Unggah latihan tujuh nada, pantau status sampai selesai, validasi ZIP dan XML PPTX untuk not, lirik, Parnumation 3 dan Arial. Setelah penghapusan, ID lama harus mengembalikan 404.
+5. **Hasil awal 0.0.1.** Satu slide latihan berhasil diunduh lewat HTTPS. Puncak memori container publik selama uji awal sekitar 290 MiB, tanpa restart atau penghentian akibat kekurangan memori. Ini bukan pengukuran beban banyak pengguna atau unggahan maksimum.
