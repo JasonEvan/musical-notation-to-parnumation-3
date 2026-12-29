@@ -1,3 +1,4 @@
+import os
 from concurrent.futures import ThreadPoolExecutor
 
 from flask import Flask
@@ -16,6 +17,8 @@ def create_app(config=None):
         MAX_CONTENT_LENGTH=51 * 1024 * 1024,
         MAX_FORM_PARTS=12,
     )
+    if host := os.environ.get('NOTARA_HOST'):
+        app.config['TRUSTED_HOSTS'].append(host)
     if config:
         app.config.update(config)
     app.extensions['uploads'] = Uploads()

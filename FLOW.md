@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 12B: [Docker dan Gunicorn](README.md#docker-dan-gunicorn-12b).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
+**Tahap 12C: [Docker Compose dan Traefik](README.md#docker-compose-dan-traefik-12c).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
 
 Jalankan **Run All** berurutan dengan satu kernel Python 3 dari `.venv`, termasuk ketika menjalankan PaddleOCR di 5A, 5B dan 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -68,6 +68,7 @@ flowchart TD
     T11 --> F11[11F.1. Triol terpotong]
     F11 --> P12[12A. Profil produksi hemat memori]
     P12 --> G12[12B. Docker dan Gunicorn]
+    G12 --> C12[12C. Docker Compose dan Traefik]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -109,6 +110,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 11F.1 | Pemisahan berdasarkan komponen, ekstraksi beam yang menempel, konfirmasi manual | Apakah digit tetap terbaca tanpa menebak angka penanda yang hilang? |
 | 12A | Paddle Inference CPU, batch terbatas, dekode CTC dan komposit per pita | Berapa puncak memori, dan apakah kode serta slide tetap sesuai acuan? |
 | 12B | Build multi-stage, ekspor ONNX, mount hanya-baca, Gunicorn gthread dan pemeriksaan HTTP | Berapa ukuran image dan apakah kode serta slide tetap sesuai? |
+| 12C | Compose, router TLS, validasi Host dan Origin, kepercayaan IP proxy | Apakah unggahan lewat HTTPS diterima tanpa membuka port aplikasi? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1538,3 +1540,30 @@ flowchart TD
 | `docker save` dikompresi `gzip -1` | 401,9 | 180,4 |
 
 Penurunan ukuran image 60,6% terutama karena PaddlePaddle beserta pustaka native tidak ikut dikirim. Cache BuildKit mesin pembuat dan folder model eksternal (7,6 MiB) bukan bagian ukuran image. Ukuran arsip lokal bukan ukuran unduhan registry. Seluruh 16 uji dalam container lulus, termasuk pembandingan kode dan XML slide sampel 1–9. Pengujian HTTP sampel 11 menghasilkan dua slide yang dapat diunduh.
+
+## Step 12C — Docker Compose dan Traefik
+
+[Panduan](README.md#docker-compose-dan-traefik-12c) · [Compose](compose.yaml) · [Lingkungan](.env.example) · [Gunicorn](gunicorn.conf.py) · [Flask](app/__init__.py)
+
+```mermaid
+flowchart TD
+    A[Browser HTTPS] --> B{Router aktif dan Host cocok?}
+    B -->|Tidak| C[Tidak diarahkan ke Notara]
+    B -->|Ya| D[Traefik websecure dan TLS]
+    D --> E[Jaringan proxy ke Gunicorn port 8000]
+    E --> F{IP pengirim adalah Traefik?}
+    F -->|Ya| G[Baca skema X-Forwarded-Proto]
+    F -->|Tidak| H[Abaikan skema dari header proxy]
+    G --> I[Validasi Host dan Origin POST]
+    H --> I
+    I -->|Valid| J[Antrean OCR dan unduhan 12B]
+    I -->|Ditolak| K[HTTP 400 atau 403]
+```
+
+### Metode dan batas
+
+1. **Resolusi konfigurasi.** Compose memakai `NOTARA_VERSION` dari berkas `VERSION` melalui shell. Host, IP proxy, jalur model dan font wajib diisi. Kedua bind mount hanya-baca dan Compose tidak membuat direktori jika sumber hilang. Image harus tersedia sebelum startup.
+2. **Routing.** Provider Docker Traefik membaca label router dan layanan saat diaktifkan. Aturan `Host` memilih domain pada `websecure`; resolver `letsencrypt` menangani sertifikat. Traefik melakukan terminasi TLS dan meneruskan HTTP beserta Host asli ke port internal 8000. Redirect dari port 80 dikendalikan oleh Traefik yang sudah ada.
+3. **Kepercayaan proxy.** Gunicorn menerima skema HTTPS hanya melalui `X-Forwarded-Proto` dari IP Traefik yang dikonfigurasi. Flask menerima domain itu selain `localhost` dan `127.0.0.1` untuk akses lokal dan healthcheck. Jika POST menyertakan `Origin`, nilainya harus sesuai skema dan Host. Ini bukan autentikasi. Router nonaktif secara default.
+4. **Sumber daya.** Satu container, satu CPU, batas memori 512 MiB, log maksimal dua berkas 5 MiB, tanpa kapabilitas Linux tambahan. `unless-stopped` memulai ulang proses yang keluar, bukan otomatis mengganti container `unhealthy`. Batas memori bukan jaminan untuk unggahan maksimum. Masa penghentian 40 detik memberi Gunicorn waktu 30 detik untuk berhenti; pekerjaan tidak bertahan setelah restart.
+5. **Verifikasi.** Uji konfigurasi kosong, domain salah, Origin berbeda, header skema palsu dari pengirim lain, unggah dan unduh PPTX melalui HTTPS. Uji lokal tidak membuktikan penerbitan sertifikat publik atau kapasitas VPS.

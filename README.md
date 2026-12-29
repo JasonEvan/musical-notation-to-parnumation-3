@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 12B — [Docker dan Gunicorn](#docker-dan-gunicorn-12b). Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar, [mengoreksi hasil](#editor-partitur-11d) dan [mengunduh atau menggabungkan slide](#ekspor-dan-unduhan-11e). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
+**Status:** tahap 12C — [Docker Compose dan Traefik](#docker-compose-dan-traefik-12c). Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar, [mengoreksi hasil](#editor-partitur-11d) dan [mengunduh atau menggabungkan slide](#ekspor-dan-unduhan-11e). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -275,6 +275,29 @@ Buka `http://127.0.0.1:8000`, unggah satu gambar dan uji unduhan PPTX. Status `h
 
 Target Azure adalah `linux/amd64`. Untuk uji native Apple Silicon, gunakan `linux/arm64` saat membangun dan menjalankan image layanan; model hasil ekspor dapat dipakai lintas arsitektur. Jangan publikasikan port ke internet atau menambah worker/replika. [Metode dan ukuran image](FLOW.md#step-12b--docker-dan-gunicorn).
 
+## Docker Compose dan Traefik (12C)
+
+[Compose](compose.yaml) menjalankan satu container Notara di jaringan eksternal `proxy`. Tidak ada port host, Traefik kedua, volume riwayat, atau build otomatis di VPS. Siapkan image bertag sesuai [VERSION](VERSION), model ONNX dan Arial dari [12B](#docker-dan-gunicorn-12b) di mesin Docker.
+
+```bash
+cp -n .env.example .env
+docker inspect -f '{{(index .NetworkSettings.Networks "proxy").IPAddress}}' traefik-traefik-1
+```
+
+Isi `.env` sesuai [contoh](.env.example): hostname DNS tanpa `https://`, IP internal Traefik dari perintah di atas, serta jalur absolut folder model dan font. Variabel shell mengalahkan `.env`; hapus ekspor lama jika berpindah mesin. Jalankan dari akar proyek:
+
+```bash
+export NOTARA_VERSION="$(cat VERSION)"
+docker compose config --quiet
+docker compose up -d --pull never
+docker compose ps
+docker compose logs --tail 50 notara
+```
+
+**Biarkan `TRAEFIK_ENABLE=false` sampai autentikasi siap.** Container dapat berstatus `healthy` meski domain belum dirutekan. Jaringan `proxy` harus tepercaya: container lain di sana dapat menjangkau Gunicorn. Untuk mengaktifkan router setelah akses dilindungi, arahkan DNS ke Traefik, set `TRAEFIK_ENABLE=true` dan jalankan ulang `docker compose up -d --pull never`. Traefik harus menyediakan `websecure`, resolver `letsencrypt` dan redirect HTTP ke HTTPS. Jangan tambahkan `ports` ke layanan.
+
+Periksa kembali `NOTARA_PROXY_IP` setelah Traefik dibuat ulang. Jika IP berubah, perbarui `.env` dan jalankan ulang Compose agar permintaan HTTPS dengan `Origin` yang benar tidak ditolak. Baca ulang `VERSION` saat berganti rilis. Unduh hasil sebelum mengganti container atau menjalankan `docker compose down`. Lihat [metode dan batas 12C](FLOW.md#step-12c--docker-compose-dan-traefik).
+
 ## Konversi dari terminal (11B)
 
 Dari root proyek setelah memasang dependensi dan font seperti pada 11A:
@@ -448,6 +471,7 @@ flowchart TD
     T11 --> F11[11F.1. Triol terpotong]
     F11 --> P12[12A. Profil produksi hemat memori]
     P12 --> G12[12B. Docker dan Gunicorn]
+    G12 --> C12[12C. Docker Compose dan Traefik]
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -582,6 +606,8 @@ notation_detection/
 │   └── test_touching_digits.py # Regresi digit berdempetan
 ├── notebooks/
 ├── .dockerignore
+├── .env.example
+├── compose.yaml
 ├── Dockerfile
 ├── VERSION              # Tag image Docker
 ├── gunicorn.conf.py
@@ -606,4 +632,4 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).
 10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), validasi render (10D), lalu koreksi tipografi dan ukur ulang (10E).
 11. **Aplikasi.** Jalankan satu gambar tanpa notebook (11A), otomatisasi pekerjaan (11B), unggah dari Flask (11C), pisahkan digit berdempetan (11C.1), koreksi partitur melalui pratinjau (11D), unduh hasil atau gabungkan presentasi (11E), uji alur lengkap (11F) dan periksa triol terpotong (11F.1).
-12. **Persiapan produksi.** Pisahkan dependensi dan batasi penggunaan memori inferensi CPU (12A), lalu jalankan Flask dalam container dengan Gunicorn (12B).
+12. **Persiapan produksi.** Pisahkan dependensi dan batasi penggunaan memori inferensi CPU (12A), jalankan Flask dalam container dengan Gunicorn (12B), lalu hubungkan ke Traefik melalui Compose (12C).

@@ -1,0 +1,48 @@
+name: notara
+
+services:
+  notara:
+    image: notara:${NOTARA_VERSION:?Set NOTARA_VERSION from VERSION}
+    restart: unless-stopped
+    stop_grace_period: 40s
+    cpus: 1.0
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      NOTARA_HOST: ${NOTARA_HOST:?Set NOTARA_HOST to the public hostname}
+      NOTARA_PROXY_IP: ${NOTARA_PROXY_IP:?Set NOTARA_PROXY_IP to the Traefik container IP}
+    volumes:
+      - type: bind
+        source: ${ONNX_MODEL:?Set ONNX_MODEL to the exported model directory}
+        target: /models/en_PP-OCRv5_mobile_rec
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ARIAL_TTF:?Set ARIAL_TTF to the regular Arial font file}
+        target: /fonts/Arial.ttf
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [proxy]
+    labels:
+      traefik.enable: "${TRAEFIK_ENABLE:-false}"
+      traefik.docker.network: ${TRAEFIK_NETWORK:-proxy}
+      traefik.http.routers.notara.rule: "Host(`${NOTARA_HOST:?Set NOTARA_HOST}`)"
+      traefik.http.routers.notara.entrypoints: websecure
+      traefik.http.routers.notara.tls: "true"
+      traefik.http.routers.notara.tls.certresolver: letsencrypt
+      traefik.http.routers.notara.service: notara
+      traefik.http.services.notara.loadbalancer.server.port: "8000"
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+
+networks:
+  proxy:
+    external: true
+    name: ${TRAEFIK_NETWORK:-proxy}
