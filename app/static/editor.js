@@ -10,7 +10,7 @@ import { showDownloads } from './download.js';
       const response = await fetch(status);
       if (response.status === 404) showError('Hasil kedaluwarsa. Silakan konversi ulang gambar.');
     } catch {
-      showError('Server lokal tidak dapat dijangkau.');
+      showError('Server tidak dapat dijangkau.');
     }
   }, 60000);
   let model,
@@ -98,6 +98,7 @@ import { showDownloads } from './download.js';
     try {
       data = await response.json();
     } catch (_) {
+      if (response.status === 429) throw new Error('Terlalu banyak permintaan. Coba lagi sebentar.');
       throw new Error('Respons server tidak dapat dibaca.');
     }
     if (!response.ok) throw new Error(data.error || 'Permintaan gagal. Silakan coba lagi.');

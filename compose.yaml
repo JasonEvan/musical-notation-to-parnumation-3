@@ -35,6 +35,10 @@ services:
       traefik.http.routers.notara.tls: "true"
       traefik.http.routers.notara.tls.certresolver: letsencrypt
       traefik.http.routers.notara.service: notara
+      traefik.http.routers.notara.middlewares: notara-rate,notara-inflight
+      traefik.http.middlewares.notara-rate.ratelimit.average: "10"
+      traefik.http.middlewares.notara-rate.ratelimit.burst: "30"
+      traefik.http.middlewares.notara-inflight.inflightreq.amount: "12"
       traefik.http.services.notara.loadbalancer.server.port: "8000"
     logging:
       driver: json-file

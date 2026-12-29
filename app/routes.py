@@ -55,11 +55,28 @@ def local_origin():
     origin = request.headers.get('Origin')
     if request.method == 'POST' and origin and origin != request.host_url.rstrip('/'):
         abort(403)
+    if request.method == 'POST' and request.endpoint != 'web.submit':
+        request.max_content_length = MB
+
+
+def _busy():
+    return {'error': 'Kapasitas konversi penuh. Coba lagi nanti atau kurangi jumlah gambar.'}, 503, {'Retry-After': '15'}
 
 
 @web.post('/api/jobs')
 def submit():
+    uploads = current_app.extensions['uploads']
+    if current_app.config['PUBLIC_HOST']:
+        address = request.remote_addr
+        if address and address == current_app.config['PROXY_IP'] and request.access_route:
+            # Traefik appends its immediate client; never trust a client-supplied prefix.
+            address = request.access_route[-1]
+        delay = uploads.retry_after(address)
+        if delay:
+            return {'error': f'Terlalu banyak unggahan. Coba lagi dalam {delay} detik.'}, 429, {'Retry-After': str(delay)}
     files = request.files.getlist('images')
+    if 1 <= len(files) <= 10 and uploads.full(len(files)):
+        return _busy()
     raw = request.form.get('crop_top', '')
     if raw and not re.fullmatch(r'[0-9]{1,8}', raw):
         return {'error': 'Masukkan potongan atas dalam piksel bulat.'}, 400
@@ -80,10 +97,17 @@ def submit():
         job.queue()
         upload.ids.append(job.folder.name)
         jobs.append(job)
-    current_app.extensions['uploads'].register(upload)
+    if not uploads.register(upload):
+        return _busy()
     queued = [job.status.copy() for job in jobs]
-    for job in jobs:
-        worker.submit(upload.run, pipeline, job, config)
+    for index, job in enumerate(jobs):
+        try:
+            future = worker.submit(upload.run, pipeline, job, config)
+        except RuntimeError:
+            uploads.discard(upload.ids[0])
+            uploads.release(len(jobs) - index)
+            raise
+        future.add_done_callback(lambda _: uploads.release())
     return {'jobs': queued}, 202
 
 
@@ -111,7 +135,10 @@ def status_file(job_id):
 @web.get('/api/jobs')
 def statuses():
     jobs = []
-    for job_id in request.args.getlist('id'):
+    ids = request.args.getlist('id')
+    if len(ids) > current_app.config['MAX_ACTIVE_IMAGES']:
+        return {'error': 'Terlalu banyak ID pekerjaan.'}, 400
+    for job_id in ids:
         path = status_file(job_id)
         job = load(path)
         job['editable'] = job['state'] == 'completed' or (

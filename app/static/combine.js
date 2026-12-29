@@ -104,7 +104,9 @@ submit.onclick = async () => {
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       error.textContent =
-        data.error || 'Hasil tidak tersedia. Silakan konversi ulang gambar.';
+        data.error || (response.status === 429
+          ? 'Terlalu banyak permintaan. Coba lagi sebentar.'
+          : 'Hasil tidak tersedia. Silakan konversi ulang gambar.');
       return;
     }
     const link = document.createElement('a');
@@ -114,7 +116,7 @@ submit.onclick = async () => {
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     dialog.close();
   } catch {
-    error.textContent = 'Tidak dapat mengunduh. Periksa koneksi ke server lokal.';
+    error.textContent = 'Tidak dapat mengunduh. Periksa koneksi ke server.';
   } finally {
     submit.disabled = false;
     dialog.querySelector('.close-dialog').disabled = false;

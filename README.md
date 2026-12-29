@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 12C — [Docker Compose dan Traefik](#docker-compose-dan-traefik-12c). Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar, [mengoreksi hasil](#editor-partitur-11d) dan [mengunduh atau menggabungkan slide](#ekspor-dan-unduhan-11e). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
+**Status:** tahap 12D — [batas layanan publik](#batas-layanan-publik-12d). Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar, [mengoreksi hasil](#editor-partitur-11d) dan [mengunduh atau menggabungkan slide](#ekspor-dan-unduhan-11e). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -294,9 +294,19 @@ docker compose ps
 docker compose logs --tail 50 notara
 ```
 
-**Biarkan `TRAEFIK_ENABLE=false` sampai autentikasi siap.** Container dapat berstatus `healthy` meski domain belum dirutekan. Jaringan `proxy` harus tepercaya: container lain di sana dapat menjangkau Gunicorn. Untuk mengaktifkan router setelah akses dilindungi, arahkan DNS ke Traefik, set `TRAEFIK_ENABLE=true` dan jalankan ulang `docker compose up -d --pull never`. Traefik harus menyediakan `websecure`, resolver `letsencrypt` dan redirect HTTP ke HTTPS. Jangan tambahkan `ports` ke layanan.
+**Akses publik tanpa login.** Router pada contoh nonaktif secara default. Untuk membuka akses, arahkan DNS ke Traefik, set `TRAEFIK_ENABLE=true` dan jalankan ulang `docker compose up -d --pull never`. Gunakan image yang sudah dibangun ulang untuk 12D. Traefik harus menyediakan `websecure`, resolver `letsencrypt` dan redirect HTTP ke HTTPS. Jaringan `proxy` harus tepercaya karena container lain dapat menjangkau Gunicorn secara langsung. Jangan tambahkan `ports` ke layanan.
 
 Periksa kembali `NOTARA_PROXY_IP` setelah Traefik dibuat ulang. Jika IP berubah, perbarui `.env` dan jalankan ulang Compose agar permintaan HTTPS dengan `Origin` yang benar tidak ditolak. Baca ulang `VERSION` saat berganti rilis. Unduh hasil sebelum mengganti container atau menjalankan `docker compose down`. Lihat [metode dan batas 12C](FLOW.md#step-12c--docker-compose-dan-traefik).
+
+## Batas layanan publik (12D)
+
+Tanpa akun atau riwayat. Jangan membagikan tautan editor atau unduhan: siapa pun yang memiliki ID pekerjaan dapat mengakses hasil selama masih aktif. Hindari mengunggah materi rahasia.
+
+- **HTTP 429:** maksimal empat percobaan unggah per IP dalam 60 detik, termasuk unggahan tidak valid. Pengguna di Wi-Fi yang sama dapat berbagi kuota. Tunggu sesuai pesan sebelum mencoba lagi. Traefik juga membatasi lonjakan permintaan.
+- **HTTP 503:** maksimal 16 gambar dalam antrean termasuk yang diproses, 32 gambar aktif termasuk hasil. Satu unggahan diterima atau ditolak seluruhnya. Pilihan gambar tetap tersedia jika ditolak. Tunggu atau kurangi jumlah gambar.
+- **Editor:** maksimal 50 penyimpanan per pekerjaan publik. Unduh hasil sebelum menutup halaman. Pekerjaan kedaluwarsa setelah 30 menit tanpa akses atau maksimal dua jam sejak dibuat meskipun tab tetap terbuka. Gunakan **Hapus hasil** jika sudah selesai.
+
+[Metode, batas proxy dan pengujian 12D](FLOW.md#step-12d--batas-layanan-publik).
 
 ## Konversi dari terminal (11B)
 
@@ -472,6 +482,7 @@ flowchart TD
     F11 --> P12[12A. Profil produksi hemat memori]
     P12 --> G12[12B. Docker dan Gunicorn]
     G12 --> C12[12C. Docker Compose dan Traefik]
+    C12 --> D12[12D. Batas layanan publik]
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -632,4 +643,4 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).
 10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), validasi render (10D), lalu koreksi tipografi dan ukur ulang (10E).
 11. **Aplikasi.** Jalankan satu gambar tanpa notebook (11A), otomatisasi pekerjaan (11B), unggah dari Flask (11C), pisahkan digit berdempetan (11C.1), koreksi partitur melalui pratinjau (11D), unduh hasil atau gabungkan presentasi (11E), uji alur lengkap (11F) dan periksa triol terpotong (11F.1).
-12. **Persiapan produksi.** Pisahkan dependensi dan batasi penggunaan memori inferensi CPU (12A), jalankan Flask dalam container dengan Gunicorn (12B), lalu hubungkan ke Traefik melalui Compose (12C).
+12. **Persiapan produksi.** Pisahkan dependensi dan batasi penggunaan memori inferensi CPU (12A), jalankan Flask dalam container dengan Gunicorn (12B), hubungkan ke Traefik melalui Compose (12C) dan batasi penggunaan layanan publik tanpa login (12D).

@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 12C: [Docker Compose dan Traefik](README.md#docker-compose-dan-traefik-12c).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
+**Tahap 12D: [batas layanan publik](README.md#batas-layanan-publik-12d).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
 
 Jalankan **Run All** berurutan dengan satu kernel Python 3 dari `.venv`, termasuk ketika menjalankan PaddleOCR di 5A, 5B dan 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -69,6 +69,7 @@ flowchart TD
     F11 --> P12[12A. Profil produksi hemat memori]
     P12 --> G12[12B. Docker dan Gunicorn]
     G12 --> C12[12C. Docker Compose dan Traefik]
+    C12 --> D12[12D. Batas layanan publik]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -111,6 +112,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 12A | Paddle Inference CPU, batch terbatas, dekode CTC dan komposit per pita | Berapa puncak memori, dan apakah kode serta slide tetap sesuai acuan? |
 | 12B | Build multi-stage, ekspor ONNX, mount hanya-baca, Gunicorn gthread dan pemeriksaan HTTP | Berapa ukuran image dan apakah kode serta slide tetap sesuai? |
 | 12C | Compose, router TLS, validasi Host dan Origin, kepercayaan IP proxy | Apakah unggahan lewat HTTPS diterima tanpa membuka port aplikasi? |
+| 12D | Token bucket, jendela bergulir, reservasi atomik dan kedaluwarsa absolut | Apakah konversi dibatasi tanpa menghalangi pengambilan hasil? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1567,3 +1569,31 @@ flowchart TD
 3. **Kepercayaan proxy.** Gunicorn menerima skema HTTPS hanya melalui `X-Forwarded-Proto` dari IP Traefik yang dikonfigurasi. Flask menerima domain itu selain `localhost` dan `127.0.0.1` untuk akses lokal dan healthcheck. Jika POST menyertakan `Origin`, nilainya harus sesuai skema dan Host. Ini bukan autentikasi. Router nonaktif secara default.
 4. **Sumber daya.** Satu container, satu CPU, batas memori 512 MiB, log maksimal dua berkas 5 MiB, tanpa kapabilitas Linux tambahan. `unless-stopped` memulai ulang proses yang keluar, bukan otomatis mengganti container `unhealthy`. Batas memori bukan jaminan untuk unggahan maksimum. Masa penghentian 40 detik memberi Gunicorn waktu 30 detik untuk berhenti; pekerjaan tidak bertahan setelah restart.
 5. **Verifikasi.** Uji konfigurasi kosong, domain salah, Origin berbeda, header skema palsu dari pengirim lain, unggah dan unduh PPTX melalui HTTPS. Uji lokal tidak membuktikan penerbitan sertifikat publik atau kapasitas VPS.
+
+## Step 12D — Batas layanan publik
+
+[Panduan](README.md#batas-layanan-publik-12d) · [Traefik](compose.yaml) · [Penerimaan](app/routes.py) · [Antrean](app/uploads.py) · [Regresi](tests/test_public_limits.py)
+
+```mermaid
+flowchart TD
+    A[Permintaan publik] --> B{Kuota Traefik tersedia?}
+    B -->|Tidak| R[429: tunggu]
+    B -->|Ya| C{Unggah gambar?}
+    C -->|Tidak| D[Status, editor, unduh atau hapus]
+    C -->|Ya| E{Kurang dari 4 percobaan per IP dalam 60 detik?}
+    E -->|Tidak| R
+    E -->|Ya| F[Periksa kapasitas dan validasi batch]
+    F --> G{Seluruh batch masih muat?}
+    G -->|Tidak| H[503: coba lagi atau kurangi jumlah]
+    G -->|Ya| I[Reservasi slot dan antrekan tiap gambar]
+    I --> J[Selesai, gagal atau dilewati: lepaskan slot OCR]
+    J --> K[Hapus atau kedaluwarsa: lepaskan slot hasil]
+```
+
+### Metode dan batas
+
+1. **Traefik.** Token bucket per alamat sumber mengisi 10 token per detik dengan kapasitas 30. Middleware kedua membatasi 12 permintaan bersamaan untuk seluruh router. Penolakan di proxy dapat berupa teks biasa, bukan JSON. Jangan membuka port Gunicorn secara terpisah.
+2. **Kuota unggah.** Bila `NOTARA_HOST` diatur, Flask membatasi `POST /api/jobs` sebelum membaca multipart. Gunakan IP koneksi, kecuali dari `NOTARA_PROXY_IP`: ambil alamat paling kanan yang ditambahkan Traefik ke `X-Forwarded-For`. Asumsi satu proxy langsung, bukan CDN berantai. Empat waktu percobaan terakhir dalam 60 detik dihitung dengan jam monoton. Maksimal 1.024 alamat disimpan dalam memori; entri lama dibuang saat percobaan berikutnya. HTTP 429 menyertakan `Retry-After` dalam detik. Polling dan unduhan tidak memakai kuota unggah.
+3. **Kapasitas atomik.** Periksa jumlah sebelum dekode gambar, lalu periksa dan reservasi lagi di bawah kunci setelah validasi. Batas 16 gambar menunggu/berjalan dan 32 gambar aktif berlaku per proses. Tidak ada penerimaan sebagian. Ketika penuh, HTTP 503 menyarankan mencoba lagi setelah 15 detik, bukan menjamin slot saat itu. Callback pekerjaan melepaskan slot OCR meski konversi gagal. Menghapus batch langsung mencabut akses, tetapi slot OCR baru kembali setelah pekerjaan selesai atau dilewati worker.
+4. **Penyimpanan sementara.** Aktivitas memperpanjang masa akses 30 menit hingga batas keras dua jam. Batasi permintaan JSON editor dan ekspor hingga 1 MiB, status hingga 32 ID, serta simpan hingga 50 revisi per pekerjaan publik. Batas ini bukan kuota byte untuk seluruh disk. Batas antrean, waktu akses dan ukuran JSON juga berlaku di web lokal, bukan CLI.
+5. **Batas perlindungan.** Tidak ada autentikasi atau isolasi berdasarkan akun. Jangan membagikan ID pekerjaan. Satu worker dan satu replika diperlukan; restart menghapus kuota memori sekaligus akses hasil. Pembatas ini mengurangi beban, bukan jaminan terhadap serangan terdistribusi atau gambar ekstrem.

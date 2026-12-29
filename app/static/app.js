@@ -199,8 +199,13 @@ form.onsubmit = async (event) => {
   message('#error');
   try {
     const response = await fetch('/api/jobs', { method: 'POST', body: data });
-    const result = await response.json();
-    if (!response.ok) return message('#error', result.error);
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const fallback = response.status === 429
+        ? 'Terlalu banyak permintaan. Coba lagi sebentar.'
+        : 'Unggahan gagal. Silakan coba lagi.';
+      return message('#error', result.error || fallback);
+    }
     selected.splice(0).forEach((item) => URL.revokeObjectURL(item.url));
     discard();
     ids = result.jobs.map((job) => job.id);
@@ -209,7 +214,7 @@ form.onsubmit = async (event) => {
     refresh();
     $('#results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch {
-    message('#error', 'Unggahan gagal. Periksa koneksi ke server lokal.');
+    message('#error', 'Unggahan gagal. Periksa koneksi ke server.');
   } finally {
     busy = $('#start').disabled = false;
     selection();

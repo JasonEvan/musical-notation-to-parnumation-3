@@ -118,6 +118,8 @@ def update(job_id, commit):
     version = job.get('revision', 0)
     if data['revision'] != version:
         return _conflict()
+    if commit and current_app.config['PUBLIC_HOST'] and version >= 50:
+        return {'error': 'Batas 50 revisi tercapai. Unduh hasil terakhir sebelum mengunggah ulang.'}, 409
     pipeline = current_app.extensions['pipeline']
     try:
         notation = apply_edits(load(path), data['lines'])
