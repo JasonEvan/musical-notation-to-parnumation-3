@@ -8,5 +8,6 @@ pypdfium2==5.16.1
 
 # PaddleX requires this cv2 distribution, not the headless production one.
 opencv-contrib-python==4.10.0.84
+paddlepaddle==3.3.1
 paddleocr==3.8.0
 paddlex[ocr-core]==3.8.0

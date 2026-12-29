@@ -69,7 +69,7 @@ class _InferenceRecognizer:
     def __init__(self, folder):
         import yaml
 
-        for name in ('inference.yml', 'inference.json', 'inference.pdiparams'):
+        for name in ('inference.yml', *self.model_files):
             if not (folder / name).is_file():
                 raise FileNotFoundError(f'NOTARA_MODEL_DIR: {name} tidak ditemukan di {folder}.')
         spec = yaml.safe_load((folder / 'inference.yml').read_text(encoding='utf-8'))
@@ -79,21 +79,6 @@ class _InferenceRecognizer:
         self.alphabet = ['', *post['character_dict'], ' ']
         ops = spec['PreProcess']['transform_ops']
         _, self.height, self.width = next(op['RecResizeImg']['image_shape'] for op in ops if 'RecResizeImg' in op)
-
-        from paddle import inference
-
-        config = inference.Config(str(folder / 'inference.json'), str(folder / 'inference.pdiparams'))
-        config.disable_gpu()
-        config.disable_mkldnn()
-        config.set_cpu_math_library_num_threads(1)
-        config.enable_new_ir()
-        config.enable_new_executor()
-        config.set_optimization_level(3)
-        config.enable_memory_optim()
-        config.disable_glog_info()
-        self.predictor = inference.create_predictor(config)
-        self.input = self.predictor.get_input_handle(self.predictor.get_input_names()[0])
-        self.output = self.predictor.get_output_handle(self.predictor.get_output_names()[0])
 
     def read(self, crops, *, positions=False):
         # Resize as PP-OCRv5 does, then broadcast one grayscale plane into BGR.
@@ -110,18 +95,62 @@ class _InferenceRecognizer:
             plane -= .5
             plane *= 2
             target[1:, :, :size] = plane
+        for result, ratio in zip(self._predict(batch), ratios, strict=True):
+            yield _decode(result, self.alphabet, ratio / max_ratio, positions)
+
+
+class _PaddleRecognizer(_InferenceRecognizer):
+    model_files = ('inference.json', 'inference.pdiparams')
+
+    def __init__(self, folder):
+        super().__init__(folder)
+        from paddle import inference
+
+        config = inference.Config(*(str(folder / name) for name in self.model_files))
+        config.disable_gpu()
+        config.disable_mkldnn()
+        config.set_cpu_math_library_num_threads(1)
+        config.enable_new_ir()
+        config.enable_new_executor()
+        config.set_optimization_level(3)
+        config.enable_memory_optim()
+        config.disable_glog_info()
+        self.predictor = inference.create_predictor(config)
+        self.input = self.predictor.get_input_handle(self.predictor.get_input_names()[0])
+        self.output = self.predictor.get_output_handle(self.predictor.get_output_names()[0])
+
+    def _predict(self, batch):
         self.input.copy_from_cpu(batch)
         self.predictor.run()
-        scores = self.output.copy_to_cpu()
-        for result, ratio in zip(scores, ratios, strict=True):
-            yield _decode(result, self.alphabet, ratio / max_ratio, positions)
+        return self.output.copy_to_cpu()
+
+
+class _OnnxRecognizer(_InferenceRecognizer):
+    model_files = ('inference.onnx',)
+
+    def __init__(self, folder):
+        super().__init__(folder)
+        import onnxruntime as ort
+
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 1
+        options.inter_op_num_threads = 1
+        self.session = ort.InferenceSession(str(folder / 'inference.onnx'), options,
+                                            providers=['CPUExecutionProvider'])
+        self.input_name = self.session.get_inputs()[0].name
+
+    def _predict(self, batch):
+        return self.session.run(None, {self.input_name: batch})[0]
 
 
 @cache
 def get_model():
     folder = os.environ.get('NOTARA_MODEL_DIR')
     if folder:
-        return _InferenceRecognizer(Path(folder).expanduser())
+        path = Path(folder).expanduser()
+        if os.getenv('NOTARA_OCR_BACKEND') == 'onnx':
+            return _OnnxRecognizer(path)
+        return _PaddleRecognizer(path)
     if find_spec('paddleocr') is None:
         raise RuntimeError(f'Atur NOTARA_MODEL_DIR ke folder model {MODEL_NAME} untuk inferensi produksi.')
     return _NotebookRecognizer()

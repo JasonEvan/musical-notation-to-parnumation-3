@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 12A — [profil produksi hemat memori](#profil-produksi-12a). Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar, [mengoreksi hasil](#editor-partitur-11d) dan [mengunduh atau menggabungkan slide](#ekspor-dan-unduhan-11e). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
+**Status:** tahap 12B — [Docker dan Gunicorn](#docker-dan-gunicorn-12b). Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar, [mengoreksi hasil](#editor-partitur-11d) dan [mengunduh atau menggabungkan slide](#ekspor-dan-unduhan-11e). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -246,6 +246,35 @@ Sesuaikan kedua jalur dengan lokasi aktual. Untuk pengujian, jalankan `PYTHONPAT
 
 [Metode dan pengukuran 12A](FLOW.md#step-12a--profil-produksi-hemat-memori) mencakup inferensi CPU, bukan deployment atau jaminan kecukupan RAM VPS. Jangan membuka server pengembangan Flask ke internet.
 
+## Docker dan Gunicorn (12B)
+
+Image Docker memakai **ONNX Runtime**, bukan PaddlePaddle. Gunakan Docker Buildx dari akar proyek. Ekspor model [12A](#profil-produksi-12a) satu kali di mesin build dan ulangi hanya jika bobot atau konfigurasi ekspor berubah. Gunakan dua folder berbeda untuk sumber dan hasil. Untuk VPS, transfer hanya `inference.onnx` dan `inference.yml` dari folder hasil, bukan cache konverter.
+
+```bash
+PADDLE_MODEL="$HOME/.paddlex/official_models/en_PP-OCRv5_mobile_rec"
+ONNX_MODEL="$HOME/.local/share/notara/en_PP-OCRv5_mobile_rec"
+docker buildx build --platform linux/amd64 --target model \
+  --build-context "ocr=$PADDLE_MODEL" --output "type=local,dest=$ONNX_MODEL" .
+```
+
+Bangun image layanan secara terpisah. BuildKit melewati konverter. Perintah build dan run membaca tag dari [VERSION](VERSION). Untuk rilis baru, ubah nomor `MAJOR.MINOR.PATCH` di berkas itu sebelum build. Pasang folder hasil dan Arial reguler berlisensi hanya-baca untuk UID 10001. Sesuaikan jalur host (contoh macOS).
+
+```bash
+export ARIAL_TTF="/System/Library/Fonts/Supplemental/Arial.ttf"
+docker buildx build --load --platform linux/amd64 -t "notara:$(cat VERSION)" .
+docker run -d --rm --name notara --platform linux/amd64 \
+  -p 127.0.0.1:8000:8000 --stop-timeout 40 \
+  --mount "type=bind,src=$ONNX_MODEL,dst=/models/en_PP-OCRv5_mobile_rec,readonly" \
+  --mount "type=bind,src=$ARIAL_TTF,dst=/fonts/Arial.ttf,readonly" \
+  "notara:$(cat VERSION)"
+docker inspect -f '{{.State.Health.Status}}' notara
+docker logs notara
+```
+
+Buka `http://127.0.0.1:8000`, unggah satu gambar dan uji unduhan PPTX. Status `healthy` hanya menguji HTTP, bukan inferensi. Gunakan `docker stats --no-stream notara` saat konversi dan `docker stop notara` setelah mengunduh hasil. Unggahan tidak dipertahankan saat container dihapus.
+
+Target Azure adalah `linux/amd64`. Untuk uji native Apple Silicon, gunakan `linux/arm64` saat membangun dan menjalankan image layanan; model hasil ekspor dapat dipakai lintas arsitektur. Jangan publikasikan port ke internet atau menambah worker/replika. [Metode dan ukuran image](FLOW.md#step-12b--docker-dan-gunicorn).
+
 ## Konversi dari terminal (11B)
 
 Dari root proyek setelah memasang dependensi dan font seperti pada 11A:
@@ -418,6 +447,7 @@ flowchart TD
     X11 --> T11[11F. Pengujian end-to-end]
     T11 --> F11[11F.1. Triol terpotong]
     F11 --> P12[12A. Profil produksi hemat memori]
+    P12 --> G12[12B. Docker dan Gunicorn]
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -551,8 +581,13 @@ notation_detection/
 │   ├── test_triplet_editing.py # Koreksi dan validasi triol
 │   └── test_touching_digits.py # Regresi digit berdempetan
 ├── notebooks/
+├── .dockerignore
+├── Dockerfile
+├── VERSION              # Tag image Docker
+├── gunicorn.conf.py
 ├── requirements-core.txt # Paket bersama
-├── requirements-prod.txt # Server tanpa GUI
+├── requirements-server.txt # Flask, Gunicorn dan OpenCV headless beserta paket inti
+├── requirements-prod.txt # Profil Paddle Inference di luar Docker
 └── requirements.txt      # Pengembangan dan notebook
 ```
 
@@ -571,4 +606,4 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).
 10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), validasi render (10D), lalu koreksi tipografi dan ukur ulang (10E).
 11. **Aplikasi.** Jalankan satu gambar tanpa notebook (11A), otomatisasi pekerjaan (11B), unggah dari Flask (11C), pisahkan digit berdempetan (11C.1), koreksi partitur melalui pratinjau (11D), unduh hasil atau gabungkan presentasi (11E), uji alur lengkap (11F) dan periksa triol terpotong (11F.1).
-12. **Persiapan produksi.** Pisahkan dependensi dan batasi penggunaan memori inferensi CPU (12A).
+12. **Persiapan produksi.** Pisahkan dependensi dan batasi penggunaan memori inferensi CPU (12A), lalu jalankan Flask dalam container dengan Gunicorn (12B).

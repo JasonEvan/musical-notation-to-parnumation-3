@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 12A: [profil produksi hemat memori](README.md#profil-produksi-12a).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
+**Tahap 12B: [Docker dan Gunicorn](README.md#docker-dan-gunicorn-12b).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
 
 Jalankan **Run All** berurutan dengan satu kernel Python 3 dari `.venv`, termasuk ketika menjalankan PaddleOCR di 5A, 5B dan 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -67,6 +67,7 @@ flowchart TD
     X11 --> T11[11F. Pengujian end-to-end]
     T11 --> F11[11F.1. Triol terpotong]
     F11 --> P12[12A. Profil produksi hemat memori]
+    P12 --> G12[12B. Docker dan Gunicorn]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -107,6 +108,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 11F | Klien Flask paralel, OCR nyata, pembandingan kode dan XML, waktu dan RSS | Apakah antrean terisolasi, kesalahan tertangani, dan ekspor sesuai acuan? |
 | 11F.1 | Pemisahan berdasarkan komponen, ekstraksi beam yang menempel, konfirmasi manual | Apakah digit tetap terbaca tanpa menebak angka penanda yang hilang? |
 | 12A | Paddle Inference CPU, batch terbatas, dekode CTC dan komposit per pita | Berapa puncak memori, dan apakah kode serta slide tetap sesuai acuan? |
+| 12B | Build multi-stage, ekspor ONNX, mount hanya-baca, Gunicorn gthread dan pemeriksaan HTTP | Berapa ukuran image dan apakah kode serta slide tetap sesuai? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1496,3 +1498,43 @@ Puncak RSS hingga 13 pekerjaan selesai diproses, macOS arm64 dan Python 3.11. Ke
 | Produksi, Paddle Inference | 562,9 MiB |
 
 Selisih 152,9 MiB (21,4%). Pengukuran ini bukan batas memori untuk gambar besar, permintaan paralel, penyimpanan revisi atau Gunicorn. Resolusi wheel Linux x86-64 diperiksa dengan `pip --dry-run`; belum ada pengukuran di Azure. Uji di VPS sebelum menganggap RAM 1 GiB cukup.
+
+## Step 12B — Docker dan Gunicorn
+
+[Cara menjalankan](README.md#docker-dan-gunicorn-12b) · [Image](Dockerfile) · [Konteks build](.dockerignore) · [Server](gunicorn.conf.py)
+
+```mermaid
+flowchart TD
+    A[dependencies: wheel server dan ONNX Runtime] --> B[runtime: Python slim, aplikasi dan aset]
+    B --> C[Gunicorn non-root]
+    M[Model Paddle 12A] --> N[converter: Paddle2ONNX]
+    N --> O[model: ekspor ONNX dan YAML]
+    O --> D[Model dan Arial hanya-baca]
+    D --> C
+    C --> E{Berkas dapat dibaca?}
+    E -->|Tidak| F[Hentikan startup]
+    E -->|Ya| G[Satu worker Flask dengan dua thread HTTP]
+    G --> H[Unggah ke folder sementara]
+    H --> I[Satu antrean OCR via ONNX Runtime dan ekspor PPTX]
+    I --> J[Status dan hasil per pekerjaan]
+    G --> K[Polling, editor dan unduhan]
+    K --> J
+    G --> L[GET halaman utama untuk healthcheck]
+```
+
+### Metode dan batas
+
+1. **Build multi-stage.** `dependencies` memasang wheel [server](requirements-server.txt) dan ONNX Runtime ke direktori terpisah tanpa kompilasi bytecode, memeriksa dependensi dan membuang pengujian serta header yang tidak dibutuhkan. `runtime` menyalin hasilnya ke Python 3.11 slim Bookworm bersama kode layanan, tampilan, Parnumation 3, bank digit dan profil Mazmur. Build normal tidak menjalankan `converter`. Sampel, hasil konversi, notebook dan `.venv` tidak masuk image.
+2. **Model dan startup.** Target terpisah `model` menggunakan `converter` untuk mengekspor `en_PP-OCRv5_mobile_rec` menjadi ONNX opset 17 tanpa kuantisasi, dengan jaringan dimatikan saat konversi. Pasang graf dan `inference.yml` dari ekspor yang sama. Gunicorn UID 10001 memeriksa keterbacaan keduanya serta Arial. Docker menetapkan `NOTARA_OCR_BACKEND=onnx`. Saat OCR pertama, buka sesi CPU satu thread; normalisasi, batch, dekode CTC dan perhitungan posisi sama dengan 12A. Profil Paddle di luar Docker tidak memerlukan ONNX. Gunakan aset tepercaya dan jangan distribusikan image tanpa hak penggunaan aset.
+3. **Konkurensi.** Satu worker `gthread` menjalankan `app:create_app()` dengan dua thread HTTP. Antrean 11C tetap menggunakan satu thread terpisah untuk konversi berurutan. Worker atau replika tambahan akan memisahkan registri unggahan dan dapat menggandakan memori model. Gunakan `/dev/shm` untuk heartbeat Gunicorn, bukan untuk menyimpan gambar. Batas dua arena glibc dan satu thread per pustaka matematika bukan batas RAM.
+4. **Kesehatan dan penghentian.** Docker meminta `GET /` tiap 30 detik, dengan masa awal 15 detik dan tiga kegagalan sebelum `unhealthy`. Timeout worker 120 detik mengawasi respons worker, bukan durasi satu konversi. Gunicorn memberi 30 detik untuk berhenti; selesaikan unduhan sebelum menghentikan container. Jika worker diganti, pekerjaan aktif tidak dapat dipulihkan. Tidak ada volume riwayat.
+5. **Verifikasi.** Periksa kegagalan startup tanpa mount, UID, halaman utama, unggahan, polling selama OCR dan isi PPTX yang diunduh. Gunakan port loopback saja. Integrasi Traefik dan pengukuran pada VPS tidak termasuk tahap ini.
+
+### Ukuran image Linux AMD64
+
+| Ukuran lokal (MB desimal) | Paddle awal | Multi-stage ONNX |
+|---|---:|---:|
+| `docker image inspect` (`Size`) | 1.197,1 | 471,2 |
+| `docker save` dikompresi `gzip -1` | 401,9 | 180,4 |
+
+Penurunan ukuran image 60,6% terutama karena PaddlePaddle beserta pustaka native tidak ikut dikirim. Cache BuildKit mesin pembuat dan folder model eksternal (7,6 MiB) bukan bagian ukuran image. Ukuran arsip lokal bukan ukuran unduhan registry. Seluruh 16 uji dalam container lulus, termasuk pembandingan kode dan XML slide sampel 1–9. Pengujian HTTP sampel 11 menghasilkan dua slide yang dapat diunduh.
