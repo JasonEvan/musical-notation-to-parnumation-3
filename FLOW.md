@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 12E: [deployment Azure](README.md#deployment-azure-12e).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
+**Tahap 12F: [performa Azure](README.md#performa-azure-12f).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
 
 Jalankan **Run All** berurutan dengan satu kernel Python 3 dari `.venv`, termasuk ketika menjalankan PaddleOCR di 5A, 5B dan 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -71,6 +71,7 @@ flowchart TD
     G12 --> C12[12C. Docker Compose dan Traefik]
     C12 --> D12[12D. Batas layanan publik]
     D12 --> E12[12E. Deployment Azure]
+    E12 --> F12[12F. Performa Azure]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -115,6 +116,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 12C | Compose, router TLS, validasi Host dan Origin, kepercayaan IP proxy | Apakah unggahan lewat HTTPS diterima tanpa membuka port aplikasi? |
 | 12D | Token bucket, jendela bergulir, reservasi atomik dan kedaluwarsa absolut | Apakah konversi dibatasi tanpa menghalangi pengambilan hasil? |
 | 12E | Transfer SSH, verifikasi artefak, aktivasi bertahap dan uji HTTPS | Dapatkah pengguna mengunduh presentasi valid melalui domain publik? |
+| 12F | Unggahan HTTPS bersamaan, pemeriksaan PPTX dan pengukuran cgroup v2 | Apakah antrean tetap responsif dan penggunaan memori terkendali pada beban ringan? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1624,3 +1626,51 @@ flowchart TD
 3. **Aktivasi.** Pada instalasi awal, jalankan Compose dengan `TRAEFIK_ENABLE=false`. Periksa akses model dan font sebagai pengguna container, kesehatan HTTP dan ekspor CLI. Aktifkan kembali sesuai `.env` setelah uji lolos. Traefik menangani redirect dan sertifikat Let's Encrypt. Tunggu sertifikat domain yang sah sebelum mengirim gambar.
 4. **Uji publik.** Periksa redirect HTTP 308, HTTPS 200 dan formulir browser. Unggah latihan tujuh nada, pantau status sampai selesai, validasi ZIP dan XML PPTX untuk not, lirik, Parnumation 3 dan Arial. Setelah penghapusan, ID lama harus mengembalikan 404.
 5. **Hasil awal 0.0.1.** Satu slide latihan berhasil diunduh lewat HTTPS. Puncak memori container publik selama uji awal sekitar 290 MiB, tanpa restart atau penghentian akibat kekurangan memori. Ini bukan pengukuran beban banyak pengguna atau unggahan maksimum.
+
+## Step 12F — Performa Azure
+
+[Operasi](README.md#performa-azure-12f) · [Gambar latihan](tests/test_end_to_end.py) · [Status pekerjaan](src/notation_detection/jobs.py) · [Batas container](compose.yaml)
+
+**Tujuan.** Ukur pengalaman pengguna dan beban VPS Azure B2ats v2 pada rilis `0.0.1` tanpa memulai ulang layanan atau mengisi antrean publik. RAM yang terlihat oleh Linux 887 MiB, swap 2 GiB. Container dibatasi satu CPU dan 512 MiB; model sudah dimuat sebelum pengujian.
+
+```mermaid
+flowchart TD
+    A[Periksa kesehatan dan pekerjaan aktif] --> B[Catat memori, swap dan CPU awal]
+    B --> C[Uji satu gambar, dua klien, lalu dua baris]
+    C --> D[Pantau status HTTPS dan cgroup]
+    D --> E{Tekanan memori tinggi?}
+    E -->|Ya| F[Hentikan beban tambahan]
+    E -->|Tidak| G[Unduh PPTX dan periksa teks slide]
+    G --> H[Hapus pekerjaan uji dan pastikan HTTP 404]
+    F --> H
+    H --> I[Periksa kesehatan, restart dan memori akhir]
+```
+
+### Metode
+
+1. **Beban.** Gunakan latihan `exercise()` berisi tujuh nada dan suku kata do–si, 620 × 155 px. Kirim satu PNG, lalu dua permintaan independen bersamaan dari dua sesi HTTPS, terakhir satu gambar dengan dua salinan baris tersusun vertikal (620 × 310 px). Setiap skenario dijalankan sekali. Tidak menggunakan berkas pengguna.
+2. **Waktu.** Hitung durasi server dari `updated_at` terakhir dikurangi `started_at`, termasuk waktu antre sejak pekerjaan dibuat. Ukur waktu klien dengan jam monoton dari awal POST sampai seluruh PPTX diterima, termasuk jaringan dan jeda polling 550 ms. Lakukan GET halaman utama melalui koneksi yang digunakan ulang selama konversi. Angka klien bukan durasi OCR saja.
+3. **Sumber daya.** Temukan cgroup v2 dari PID container. Ambil `memory.current`, `memory.peak`, `memory.swap.current`, `memory.events`, `cpu.stat` serta `MemAvailable` dan swap host dari `/proc/meminfo` setiap 200 ms. Hentikan beban tambahan jika memori container melebihi 450 MiB, RAM tersedia host di bawah 140 MiB, atau `oom_kill` meningkat. Ini ambang pengujian, bukan pengaturan aplikasi.
+4. **Hasil dan pembersihan.** Buka XML slide dari setiap PPTX, periksa nada serta lirik, lalu panggil `discard` untuk setiap batch uji dan pastikan ID tidak lagi tersedia. Periksa ulang kesehatan container, jumlah restart dan direktori unggahan sementara.
+
+### Hasil pada VPS
+
+| Permintaan | Server termasuk antrean (detik) | Klien hingga selesai unduh (detik) |
+|---|---:|---:|
+| Satu baris | 1,26 | 2,04 |
+| Dua klien, pertama | 0,92 | 1,48 |
+| Dua klien, kedua | 1,84 | 2,66 |
+| Dua baris dalam satu gambar | 1,81 | 2,05 |
+
+Keempat presentasi berisi masing-masing satu slide dengan not dan lirik sesuai latihan. Permintaan kedua dari pasangan klien melewati `queued → running → completed`. Median 10 pemeriksaan halaman utama selama uji adalah 40 ms (38–45 ms), dibandingkan 35 ms untuk dua permintaan awal setelah koneksi terbentuk. Setelah uji: 38 ms.
+
+| Metrik | Awal | Ekstrem teramati selama uji | Akhir |
+|---|---:|---:|---:|
+| Memori container termasuk cache (MiB) | 171,2 | 225,8 maksimum | 225,1 |
+| Swap container (MiB) | 38,0 | 38,0 maksimum | 38,0 |
+| RAM tersedia VPS (MiB) | 476,7 | 476,7 minimum | 482,8 |
+| Swap terpakai VPS (MiB) | 212,8 | 212,8 maksimum | 212,8 |
+
+Selama 8,23 detik pengamatan (42 sampel), container menggunakan 4,62 detik CPU dan mengalami pembatasan CPU selama 14 ms. `memory.peak` sejak container dimulai tetap 290,2 MiB; angka ini mencakup 12E dan berbeda dari maksimum sampel 12F. Setelah uji, sekitar 99 MiB dari memori container merupakan halaman berkas. Tidak ada OOM, restart atau direktori unggahan tersisa. HTTPS tetap 200 dan container `healthy`.
+
+**Keputusan.** Pertahankan satu worker OCR dan batas 512 MiB. Dua klien dapat dilayani bergantian pada beban yang diuji. Limit antrean 16 gambar bukan angka kapasitas paralel. Data ini tidak mengukur start dingin, gambar kompleks, beban berkelanjutan atau batas maksimum. Uji saturasi perlu lingkungan terisolasi, bukan layanan publik.

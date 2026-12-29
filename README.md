@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 12E — [Notara di Azure](https://notara.flow-app.my.id/) tersedia tanpa login. Perhatikan [batas layanan publik](#batas-layanan-publik-12d). [Aplikasi web lokal](#aplikasi-web-lokal-11c), [terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
+**Status:** tahap 12F — [Notara di Azure](https://notara.flow-app.my.id/) telah diuji dengan [beban ringan](#performa-azure-12f). Perhatikan [batas layanan publik](#batas-layanan-publik-12d). [Aplikasi web lokal](#aplikasi-web-lokal-11c), [terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -332,6 +332,12 @@ curl -fsSI https://notara.flow-app.my.id/
 
 Uji unggah, unduh dan hapus menggunakan gambar nonrahasia. Jika perlu menutup akses, jalankan `TRAEFIK_ENABLE=false docker compose up -d --pull never --wait` di shell yang sama. Untuk rollback, pulihkan `VERSION`, konfigurasi dan aset sebelumnya, lalu ulangi perintah dari `cd /srv/notara`. Jika belum ada rilis sebelumnya, gunakan `docker compose down` untuk menghentikan Notara tanpa menghentikan Traefik. [Metode dan verifikasi 12E](FLOW.md#step-12e--deployment-azure).
 
+## Performa Azure (12F)
+
+Empat konversi latihan pada rilis `0.0.1` berhasil melalui HTTPS. Saat dua gambar satu baris dikirim bersamaan, kedua unduhan selesai dalam 2,66 detik sejak pengiriman. OCR tetap berjalan bergantian. Halaman utama merespons dengan median 40 ms selama pengujian.
+
+Pertahankan satu worker OCR dan batas container 512 MiB untuk beban ringan. Hasil ini bukan jaminan waktu proses, kapasitas 16 konversi serentak, ataupun keamanan memori untuk sepuluh gambar 12 MP. Lihat [metode, hasil per skenario dan batas pengukuran](FLOW.md#step-12f--performa-azure).
+
 ## Konversi dari terminal (11B)
 
 Dari root proyek setelah memasang dependensi dan font seperti pada 11A:
@@ -508,6 +514,7 @@ flowchart TD
     G12 --> C12[12C. Docker Compose dan Traefik]
     C12 --> D12[12D. Batas layanan publik]
     D12 --> E12[12E. Deployment Azure]
+    E12 --> F12[12F. Performa Azure]
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -668,4 +675,4 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).
 10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), validasi render (10D), lalu koreksi tipografi dan ukur ulang (10E).
 11. **Aplikasi.** Jalankan satu gambar tanpa notebook (11A), otomatisasi pekerjaan (11B), unggah dari Flask (11C), pisahkan digit berdempetan (11C.1), koreksi partitur melalui pratinjau (11D), unduh hasil atau gabungkan presentasi (11E), uji alur lengkap (11F) dan periksa triol terpotong (11F.1).
-12. **Produksi.** Pisahkan dependensi dan batasi penggunaan memori inferensi CPU (12A), jalankan Flask dalam container dengan Gunicorn (12B), hubungkan ke Traefik melalui Compose (12C), batasi penggunaan layanan publik tanpa login (12D) dan terbitkan di Azure (12E).
+12. **Produksi.** Pisahkan dependensi dan batasi penggunaan memori inferensi CPU (12A), jalankan Flask dalam container dengan Gunicorn (12B), hubungkan ke Traefik melalui Compose (12C), batasi penggunaan layanan publik tanpa login (12D), terbitkan di Azure (12E) dan ukur performa pada beban ringan (12F).
