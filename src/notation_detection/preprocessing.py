@@ -19,11 +19,17 @@ def grayscale(path, top=0):
     with Image.open(path) as image:
         if not 0 <= top < image.height:
             raise ValueError(f'Batas crop tidak valid untuk {path.name}: {top}')
-        if top:
-            image = image.crop((0, top, image.width, image.height))
-        rgba = image.convert('RGBA')
-        white = Image.new('RGBA', rgba.size, 'white')
-        return np.asarray(Image.alpha_composite(white, rgba).convert('L'))
+        if not image.has_transparency_data and image.mode in ('L', 'RGB'):
+            return np.asarray(image.convert('L'))[top:]
+        # Bound temporary RGBA buffers even for a 12 MP transparent screenshot.
+        gray = np.empty((image.height - top, image.width), dtype=np.uint8)
+        for start in range(top, image.height, 256):
+            end = min(start + 256, image.height)
+            strip = image.crop((0, start, image.width, end))
+            rgba = strip if strip.mode == 'RGBA' else strip.convert('RGBA')
+            white = Image.new('RGBA', rgba.size, 'white')
+            gray[start-top:end-top] = np.asarray(Image.alpha_composite(white, rgba).convert('L'))
+        return gray
 
 
 def resize(gray, factor):

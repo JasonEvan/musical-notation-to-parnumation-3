@@ -3,11 +3,11 @@
 from ctypes import c_double
 from statistics import median
 
-import pypdfium2 as pdf
-
 
 def measure_advance(path, profile, slot):
     """Measure adjacent PDF origins, excluding zero-width marks and collapsed spaces."""
+    import pypdfium2 as pdf
+
     name = profile['rows'][0]['notation']['postscript']
     widths = []
     x, y = c_double(), c_double()

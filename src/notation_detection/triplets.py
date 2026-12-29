@@ -82,10 +82,9 @@ def consensus(predictions):
 
 
 def recognize(images, model):
-    batch = [cv2.cvtColor(im, cv2.COLOR_GRAY2BGR) for im in images.values()]
-    results = model.predict(input=batch, batch_size=len(batch))
-    predictions = {k: dict(text=p['rec_text'], confidence=float(p['rec_score']))
-                   for k,p in zip(images, results, strict=True)}
+    results = model.read(images.values())
+    predictions = {k: dict(text=p.text, confidence=p.confidence)
+                   for k, p in zip(images, results, strict=True)}
     return consensus(predictions), predictions
 
 def associate(box, marker_value, digits, lines, dots):

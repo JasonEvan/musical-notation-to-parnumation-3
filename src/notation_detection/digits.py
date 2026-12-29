@@ -131,18 +131,16 @@ def match_templates(records, bank, exclude_source=None):
             'scores': {k: round(best[k][0], 5) for k in ranked}}
 
 
-def recognize(model, records, batch_size=32):
+def recognize(model, records):
     for variant in variants:
-        for start in range(0, len(records), batch_size):
-            batch = records[start:start + batch_size]
-            images = [cv2.cvtColor(r['crops'][variant], cv2.COLOR_GRAY2BGR) for r in batch]
-            outputs = model.predict(input=images, batch_size=len(batch))
-            for record, prediction in zip(batch, outputs, strict=True):
-                text = prediction['rec_text']
-                stripped = text.strip()
+        for start in range(0, len(records), model.batch_size):
+            batch = records[start:start + model.batch_size]
+            images = [r['crops'][variant] for r in batch]
+            for record, prediction in zip(batch, model.read(images), strict=True):
+                stripped = prediction.text.strip()
                 value = stripped if len(stripped) == 1 and stripped in classes else None
-                record['ocr'][variant] = {'text': text, 'value': value,
-                                          'confidence': float(prediction['rec_score'])}
+                record['ocr'][variant] = {'text': prediction.text, 'value': value,
+                                          'confidence': prediction.confidence}
 
 
 def group_consensus(crops):

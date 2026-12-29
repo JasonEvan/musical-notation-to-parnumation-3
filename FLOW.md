@@ -1,6 +1,6 @@
 # Alur deteksi not angka dan lirik
 
-**Tahap 11F.1: [triol terpotong](#step-11f1--triol-terpotong).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
+**Tahap 12A: [profil produksi hemat memori](README.md#profil-produksi-12a).** [Terminal](README.md#konversi-dari-terminal-11b) dan [Python](src/notation_detection/pipeline.py) tetap tersedia. Notebook 1–10E dipakai untuk eksperimen, evaluasi dan kalibrasi.
 
 Jalankan **Run All** berurutan dengan satu kernel Python 3 dari `.venv`, termasuk ketika menjalankan PaddleOCR di 5A, 5B dan 7B. Jika parameter awal berubah, jalankan ulang tahap berikutnya dan verifikasi anotasi. Lihat [README](README.md) untuk penyiapan lingkungan.
 
@@ -66,6 +66,7 @@ flowchart TD
     E11 -->|Simpan revisi| X11
     X11 --> T11[11F. Pengujian end-to-end]
     T11 --> F11[11F.1. Triol terpotong]
+    F11 --> P12[12A. Profil produksi hemat memori]
 ```
 
 Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan rencana. Lirik melewati tahap 3 dan 4 agar tanda hubung atau titik pada huruf tidak dianggap simbol musik.
@@ -105,6 +106,7 @@ Panah penuh menunjukkan alur yang sudah berjalan. Panah putus-putus menunjukkan 
 | 11E | Pemilihan revisi, komposisi layout berurutan dan audit PPTX | Apakah hasil yang diunduh mempertahankan koreksi, urutan slide dan kalibrasi 10E? |
 | 11F | Klien Flask paralel, OCR nyata, pembandingan kode dan XML, waktu dan RSS | Apakah antrean terisolasi, kesalahan tertangani, dan ekspor sesuai acuan? |
 | 11F.1 | Pemisahan berdasarkan komponen, ekstraksi beam yang menempel, konfirmasi manual | Apakah digit tetap terbaca tanpa menebak angka penanda yang hilang? |
+| 12A | Paddle Inference CPU, batch terbatas, dekode CTC dan komposit per pita | Berapa puncak memori, dan apakah kode serta slide tetap sesuai acuan? |
 
 ## Step 1 — Preprocessing gambar
 
@@ -1237,7 +1239,7 @@ flowchart TD
 
 1. **Pisahkan pembangunan bank dari inferensi.** [05A](notebooks/05a_digit_recognition.ipynb) membangun vektor korelasi 48 × 48, label, identitas kandidat, hash berkas dan crop. [Modul digit](src/notation_detection/digits.py) memuat NPZ tanpa pickle. Pencocokan SHA-256 memakai byte berkas, bukan nama. Mengganti nama tidak mengubah hasil. Menyimpan ulang gambar dapat mengubah hash; gambar itu dianggap baru, bukan uji independen bila pikselnya sama.
 2. **Konfigurasi dan isolasi.** `PreprocessConfig` eksplisit menggantikan default, termasuk crop. [Preprocessing](src/notation_detection/preprocessing.py), [segmentasi](src/notation_detection/segmentation.py), [garis](src/notation_detection/lines.py) dan [titik](src/notation_detection/dots.py) memakai direktori sementara per panggilan. Mask dan JSON perantara dihapus saat keluar, termasuk bila gagal. Notebook memakai modul yang sama di `data/` dan menambahkan visualisasi.
-3. **Pemuatan model sesuai kebutuhan.** [get_model](src/notation_detection/ocr.py) menyimpan satu `TextRecognition` `en_PP-OCRv5_mobile_rec` per proses untuk pemakaian berurutan di 5A, [5B](src/notation_detection/lyrics.py) dan [7B](src/notation_detection/triplets.py). CPU dua thread, MKL-DNN nonaktif. Tidak ada deteksi ulang halaman, pembacaan anotasi, atau perhitungan skor evaluasi di API.
+3. **Pemuatan model sesuai kebutuhan.** [get_model](src/notation_detection/ocr.py) menyimpan satu recognizer `en_PP-OCRv5_mobile_rec` per proses untuk pemakaian berurutan di 5A, [5B](src/notation_detection/lyrics.py) dan [7B](src/notation_detection/triplets.py). Profil notebook memakai `TextRecognition` dengan dua thread CPU, [produksi](#step-12a--profil-produksi-hemat-memori) memakai Paddle Inference satu thread. MKL-DNN nonaktif. Tidak ada deteksi ulang halaman, pembacaan anotasi, atau perhitungan skor evaluasi di API.
 4. **Pertahankan koordinat.** [6](src/notation_detection/lyric_alignment.py) memakai posisi karakter dan solver monoton. [7A](src/notation_detection/curves.py) dan 7B menambahkan bukti visual; [7C](src/notation_detection/refinement.py) menyatukan hasilnya di `result.notation`. Periksa `needs_review`, `unpaired_lyrics` dan digit dengan `value=None`. `process()` tidak memaksa digit tak dikenal menjadi nada atau istirahat.
 5. **Ekspor terpisah.** `result.encode()` menyusun kode ringkas, `result.layout()` menghitung ulang tata letak Mazmur dari partitur saat ini. `result.export_pptx(path)` menjalankan keduanya, menerapkan tracking 10E dan membaca ulang PPTX untuk audit struktur. Digit kosong menghentikan encoding. Metrik [font lokal](src/notation_detection/fonts.py) harus cocok dengan kalibrasi. Audit struktur tidak menggantikan inspeksi overlap raster 10B atau render PowerPoint 10D–10E.
 
@@ -1455,3 +1457,42 @@ flowchart TD
 4. **Koreksi 11D.** Pengguna dapat mengonfirmasi saran, menambah kelompok sendiri atau menghapus triol. Server memvalidasi tiga not berurutan tanpa tumpang tindih, titik durasi atau garis birama di antaranya. Koreksi memperbarui relasi not, beam dan lirik, rasio 2/3 serta kode 8B. Pratinjau tidak mengubah hasil unduhan sebelum revisi disimpan. Peringatan lain tetap berlaku.
 
 **Regresi.** Periksa keutuhan komponen dan kurva di [uji mask](tests/test_segmentation.py), validasi rentang di [uji editor](tests/test_triplet_editing.py), serta [alur 11 sampel](tests/test_end_to_end.py) sebelum dan sesudah konfirmasi. Sampel 11 bukan tambahan bank pengenalan angka.
+
+## Step 12A — Profil produksi hemat memori
+
+[Instalasi](README.md#profil-produksi-12a) · [OCR](src/notation_detection/ocr.py) · [Praproses](src/notation_detection/preprocessing.py) · [Uji produksi](tests/test_production.py)
+
+**Tujuan:** kurangi RAM per proses tanpa mengganti bobot pengenal, ambang keputusan, posisi lirik atau gaya slide. Masukan tetap PNG/JPG dan aset 11A. Keluaran tetap partitur, kode, layout dan presentasi 11E.
+
+```mermaid
+flowchart TD
+    A[Gambar] --> B[Grayscale dan komposit putih per pita bila transparan]
+    B --> C[Segmentasi dan crop 5A, 5B, 7B]
+    C --> D{NOTARA_MODEL_DIR diatur?}
+    D -->|Tidak| E[Pengembangan: PaddleOCR dan PaddleX]
+    D -->|Ya| F[Produksi: validasi model lokal]
+    F --> G[Paddle Inference CPU dan dekode CTC]
+    G --> H[Teks, confidence dan pusat karakter]
+    E --> H
+    H --> I[Alignment, editor dan ekspor Mazmur]
+    I --> J[Bandingkan kode, XML slide dan puncak RSS]
+```
+
+### Metode
+
+1. **Dependensi.** [Inti](requirements-core.txt) memuat paket bersama. [Pengembangan](requirements.txt) memakai `opencv-contrib-python` sesuai persyaratan PaddleX. [Produksi](requirements-prod.txt) memakai `opencv-python-headless` tanpa PaddleX, antarmuka Python PaddleOCR, Jupyter, Matplotlib atau PDFium. Pengukuran PDF native tetap dilakukan di notebook; ekspor membaca kalibrasi 10E yang sudah dibuat.
+2. **Praproses.** Untuk RGB atau grayscale tanpa transparansi, konversi langsung ke luminans. Untuk gambar berkanal alfa, gabungkan warna dengan putih dalam pita setinggi maksimal 256 piksel setelah crop. Cara ini membatasi ukuran buffer RGBA sementara, bukan ukuran total gambar yang didekode.
+3. **Inferensi.** Ketika `NOTARA_MODEL_DIR` diatur, baca konfigurasi, kamus, graf dan bobot lokal `en_PP-OCRv5_mobile_rec` sekali saat dibutuhkan. Nonaktifkan GPU, MKL-DNN dan paralelisme OpenCV; gunakan satu thread matematika Paddle. Batasi batch digit dari 32 menjadi 4. Tiga variasi penanda triol tetap dibaca bersama. Pertahankan satu worker OCR per proses.
+4. **Tensor dan CTC.** Pertahankan rasio aspek pada tinggi 48 px, lebar tensor minimal 320 hingga maksimal 3200 px. Isi bidang pertama dari grayscale, normalisasi ke rentang −1 hingga 1, salin ke dua kanal lain dan biarkan padding bernilai nol. Ambil kelas tertinggi tiap langkah, gabungkan pengulangan yang berdampingan, lalu buang blank. Dua angka sama yang dipisahkan blank tetap dua angka. Confidence adalah rerata probabilitas kolom terpilih. Untuk lirik, koreksi jumlah langkah terhadap rasio lebar sebelum memetakan pusat karakter ke crop asli.
+5. **Verifikasi.** Gunakan proses terpisah untuk tiap profil. Jalankan uji 11F dengan `CHECK_NOTEBOOKS=1`, termasuk pembandingan kode dan XML slide sampel 1–9, regresi digit sampel 10 dan konfirmasi triol sampel 11. Uji tambahan mencakup blank CTC, digit kembar, padding dan kesetaraan piksel untuk lima mode warna lintas batas pita.
+
+### Pengukuran lokal
+
+Puncak RSS hingga 13 pekerjaan selesai diproses, macOS arm64 dan Python 3.11. Kedua profil menghasilkan 17 slide dari 11 sampel dan gambar latihan; satu gambar putih gagal sesuai harapan. Sebelas hasil memerlukan tinjauan.
+
+| Profil | Puncak RSS |
+|---|---:|
+| Pengembangan, PaddleOCR | 715,8 MiB |
+| Produksi, Paddle Inference | 562,9 MiB |
+
+Selisih 152,9 MiB (21,4%). Pengukuran ini bukan batas memori untuk gambar besar, permintaan paralel, penyimpanan revisi atau Gunicorn. Resolusi wheel Linux x86-64 diperiksa dengan `pip --dry-run`; belum ada pengukuran di Azure. Uji di VPS sebelum menganggap RAM 1 GiB cukup.

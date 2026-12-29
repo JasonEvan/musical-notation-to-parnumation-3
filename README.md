@@ -2,7 +2,7 @@
 
 Tujuan proyek ini adalah mengubah gambar partitur not angka menjadi teks yang dapat diedit dan ditampilkan dengan font Parnumation, sambil mempertahankan posisi lirik di bawah not yang sesuai. Contoh teks masukan untuk font: `j5j 5`.
 
-**Status:** tahap 11F.1 — [triol terpotong](FLOW.md#step-11f1--triol-terpotong). Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar, [mengoreksi hasil](#editor-partitur-11d) dan [mengunduh atau menggabungkan slide](#ekspor-dan-unduhan-11e). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
+**Status:** tahap 12A — [profil produksi hemat memori](#profil-produksi-12a). Gunakan [aplikasi web lokal](#aplikasi-web-lokal-11c) untuk mengunggah gambar, [mengoreksi hasil](#editor-partitur-11d) dan [mengunduh atau menggabungkan slide](#ekspor-dan-unduhan-11e). [Terminal](#konversi-dari-terminal-11b) dan [API Python](#konversi-satu-gambar-11a) tetap tersedia.
 
 Lihat [FLOW.md](FLOW.md) untuk diagram alur tiap tahap, hubungan antarfile, dan cara memetakan koordinat ke gambar asli.
 
@@ -226,6 +226,26 @@ Untuk ikut membandingkan hasil dengan notebook, tambahkan `CHECK_NOTEBOOKS=1` di
 
 Lihat [metode, hasil dan batas interpretasi](FLOW.md#step-11f--pengujian-end-to-end). Lulus uji ekspor tidak menggantikan pemeriksaan not dan lirik.
 
+## Profil produksi (12A)
+
+Notebook dan aplikasi lokal tetap memakai `.venv` serta `requirements.txt`. Untuk server, gunakan **lingkungan Python 3.11 bersih** dan [requirements-prod.txt](requirements-prod.txt). Jangan menumpuk kedua profil: masing-masing memasang penyedia `cv2` berbeda.
+
+Siapkan folder model `en_PP-OCRv5_mobile_rec` berisi `inference.yml`, `inference.json` dan `inference.pdiparams` dari sumber tepercaya. Setelah konversi pertama pada profil notebook, salin seluruh folder dari `~/.paddlex/official_models/en_PP-OCRv5_mobile_rec` ke mesin tujuan. Profil produksi tidak mengunduh model. Siapkan Arial reguler dengan lisensi yang sesuai, serta aset proyek termasuk Parnumation 3, bank digit dan kalibrasi Mazmur.
+
+```bash
+# Dalam lingkungan produksi yang sudah diaktifkan, dari akar proyek
+python -m pip install -r requirements-prod.txt
+python -m pip check
+export NOTARA_MODEL_DIR="$HOME/.paddlex/official_models/en_PP-OCRv5_mobile_rec"
+export ARIAL_TTF="/lokasi/font/Arial.ttf"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+PYTHONPATH=src python -m notation_detection data/sample/sampel11.png
+```
+
+Sesuaikan kedua jalur dengan lokasi aktual. Untuk pengujian, jalankan `PYTHONPATH=src:. python -m unittest discover -s tests -v`. Tambahkan `CHECK_NOTEBOOKS=1` jika berkas pembanding 8B dan 10E tersedia. Untuk kembali ke profil notebook, gunakan `.venv` pengembangan tanpa `NOTARA_MODEL_DIR`.
+
+[Metode dan pengukuran 12A](FLOW.md#step-12a--profil-produksi-hemat-memori) mencakup inferensi CPU, bukan deployment atau jaminan kecukupan RAM VPS. Jangan membuka server pengembangan Flask ke internet.
+
 ## Konversi dari terminal (11B)
 
 Dari root proyek setelah memasang dependensi dan font seperti pada 11A:
@@ -397,6 +417,7 @@ flowchart TD
     E11 -->|Simpan revisi| X11
     X11 --> T11[11F. Pengujian end-to-end]
     T11 --> F11[11F.1. Triol terpotong]
+    F11 --> P12[12A. Profil produksi hemat memori]
 ```
 
 ### 1. Preprocessing dan segmentasi
@@ -530,7 +551,9 @@ notation_detection/
 │   ├── test_triplet_editing.py # Koreksi dan validasi triol
 │   └── test_touching_digits.py # Regresi digit berdempetan
 ├── notebooks/
-└── requirements.txt
+├── requirements-core.txt # Paket bersama
+├── requirements-prod.txt # Server tanpa GUI
+└── requirements.txt      # Pengembangan dan notebook
 ```
 
 Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/`, `data/val/`, dan `data/test/`. Gunakan gambar baru di luar sebelas sampel regresi untuk mengukur generalisasi.
@@ -548,3 +571,4 @@ Jika kelak melatih model, pisahkan data latih, validasi, dan uji ke `data/train/
 9. **PowerPoint.** Buat PPTX yang dapat diedit (9A), lalu validasi tampilan di PowerPoint (9B).
 10. **Template Mazmur.** Ekstrak profil (10A), sesuaikan tata letak (10B), ekspor bertema (10C), validasi render (10D), lalu koreksi tipografi dan ukur ulang (10E).
 11. **Aplikasi.** Jalankan satu gambar tanpa notebook (11A), otomatisasi pekerjaan (11B), unggah dari Flask (11C), pisahkan digit berdempetan (11C.1), koreksi partitur melalui pratinjau (11D), unduh hasil atau gabungkan presentasi (11E), uji alur lengkap (11F) dan periksa triol terpotong (11F.1).
+12. **Persiapan produksi.** Pisahkan dependensi dan batasi penggunaan memori inferensi CPU (12A).

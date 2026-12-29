@@ -39,10 +39,9 @@ def recognize(model, image, left, right, stretch=1):
     original_width = crop.shape[1]
     if stretch != 1:
         crop = cv2.resize(crop, None, fx=stretch, fy=1, interpolation=cv2.INTER_CUBIC)
-    result = model.predict(input=cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR), return_word_box=True)[0]
-    text, (steps, _, columns, _) = result['rec_text']
-    xs = [left - margin + (col + .5) * original_width / steps for word in columns for col in word]
-    return dict(raw_text=text, confidence=float(result['rec_score']), char_x=xs, span=[left, right])
+    result, = model.read([crop], positions=True)
+    xs = [left - margin + center * original_width for center in result.centers]
+    return dict(raw_text=result.text, confidence=result.confidence, char_x=xs, span=[left, right])
 
 
 def normalize(text):
